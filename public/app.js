@@ -532,11 +532,10 @@ function renderProducts() {
             <tr>
               <th>Product</th>
               <th>SKU / Barcode</th>
-              <th>Category</th>
               ${canSeeProfit ? '<th>Cost</th>' : ''}
               <th>Sell / Wholesale</th>
               <th>Stock</th>
-              <th>Stock Cost / Pot. Value</th>
+              <th>Valuation</th>
               <th>Status</th>
               <th>Actions</th>
             </tr>
@@ -553,22 +552,21 @@ function renderProducts() {
                       <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="thumb-sm" />
                       <div>
                         <div style="font-weight:600;">${p.name}</div>
-                        <div class="text-muted">${p.brand}</div>
+                        <div class="text-muted">${p.brand} • ${p.category}</div>
                       </div>
                     </div>
                   </td>
                   <td class="tabular"><span class="badge badge-gold">${p.sku}</span><div class="text-muted">${p.barcode || '-'}</div></td>
-                  <td>${p.category}</td>
                   ${canSeeProfit ? `<td class="tabular">${fmt(p.purchasePrice)}</td>` : ''}
                   <td class="tabular"><strong>${fmt(p.sellingPrice)}</strong><div class="text-muted">W: ${fmt(p.wholesalePrice)}</div></td>
                   <td class="tabular"><strong>${qty}</strong> Units<div class="text-muted">${getStockBadge(qty, p.minStock)}</div></td>
                   <td class="tabular">${canSeeProfit ? fmt(stockCost) : '-'}<div class="text-green">Pot: ${fmt(potVal)}</div></td>
                   <td><span class="badge ${p.status==='Active'?'badge-green':'badge-red'}">${p.status}</span></td>
                   <td>
-                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                      <button class="btn-outline" onclick="openProductDetail('${p.sku}')">Details / Print</button>
-                      <button class="btn-outline" onclick="openProductModal('${p.sku}')">Edit</button>
-                      <button class="btn-outline" onclick="openStockAdjustModal('${p.sku}')">Adjust</button>
+                    <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                      <button class="btn-outline" style="padding:5px 8px;font-size:11px;" onclick="openProductDetail('${p.sku}')">Print</button>
+                      <button class="btn-outline" style="padding:5px 8px;font-size:11px;" onclick="openProductModal('${p.sku}')">Edit</button>
+                      <button class="btn-outline" style="padding:5px 8px;font-size:11px;" onclick="openStockAdjustModal('${p.sku}')">Adjust</button>
                     </div>
                   </td>
                 </tr>

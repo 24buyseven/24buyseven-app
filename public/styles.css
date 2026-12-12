@@ -318,7 +318,7 @@ table.erp-table {
 }
 .erp-table th {
   text-align: left;
-  padding: 10px 12px;
+  padding: 9px 10px;
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -327,7 +327,7 @@ table.erp-table {
   white-space: nowrap;
 }
 .erp-table td {
-  padding: 11px 12px;
+  padding: 9px 10px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
@@ -392,10 +392,12 @@ table.erp-table {
   border-radius: 10px;
   border: none;
   background: transparent;
+  color: var(--text-muted);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
+.btn-ghost:hover { color: var(--text-primary); }
 .icon-btn {
   width: 34px;
   height: 34px;

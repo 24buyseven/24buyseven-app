@@ -23,7 +23,7 @@ window.renderSalesModule = function() {
         <button class="btn-primary" onclick="openNewSaleModal()">+ New Sale / Invoice</button>
       </div>
 
-      <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:14px;">
+      <div class="filter-bar">
         <input class="input" placeholder="Search invoice #, customer, SKU..." value="${uiState.salesSearch}" oninput="uiState.salesSearch=this.value; renderApp(false)" />
         <select class="select" onchange="uiState.salesChannel=this.value; renderApp(false)">
           <option value="ALL">All Channels</option>
@@ -54,19 +54,19 @@ window.renderSalesModule = function() {
               const badgeCls = s.status === 'Paid' ? 'badge-green' : (s.status === 'Partial' ? 'badge-amber' : 'badge-red');
               return `
                 <tr>
-                  <td><span class="badge badge-gold">${s.id}</span></td>
-                  <td>${s.date}<div class="text-muted">${s.time}</div></td>
-                  <td><strong>${s.customerName}</strong><div class="text-muted">By ${s.salesperson}</div></td>
-                  <td>${br}<div class="text-muted">${s.channel} • ${s.method}</div></td>
-                  <td>${s.items.map(i => `${i.qty}× ${i.name}`).join('<br>')}</td>
-                  <td class="tabular"><strong>${fmt(f.total)}</strong></td>
-                  <td class="tabular">${fmt(f.paid)}<div class="${f.balance>0?'text-red':'text-muted'}">Due: ${fmt(f.balance)}</div></td>
-                  ${canSeeProfit ? `<td class="tabular text-green">+ ${fmt(f.profit)}</td>` : ''}
-                  <td><span class="badge ${badgeCls}">${s.status}</span></td>
-                  <td>
-                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <td data-label="Invoice"><span class="badge badge-gold">${s.id}</span></td>
+                  <td data-label="Date">${s.date} <span class="text-muted">${s.time}</span></td>
+                  <td data-label="Customer"><strong>${s.customerName}</strong><div class="text-muted">By ${s.salesperson}</div></td>
+                  <td data-label="Channel">${br}<div class="text-muted">${s.channel} • ${s.method}</div></td>
+                  <td data-label="Items">${s.items.map(i => `${i.qty}× ${i.name}`).join(', ')}</td>
+                  <td data-label="Total" class="tabular"><strong>${fmt(f.total)}</strong></td>
+                  <td data-label="Paid / Due" class="tabular">${fmt(f.paid)} <span class="${f.balance>0?'text-red':'text-muted'}">(Due: ${fmt(f.balance)})</span></td>
+                  ${canSeeProfit ? `<td data-label="Profit" class="tabular text-green">+ ${fmt(f.profit)}</td>` : ''}
+                  <td data-label="Status"><span class="badge ${badgeCls}">${s.status}</span></td>
+                  <td class="cell-actions">
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;width:100%;">
                       <button class="btn-outline" onclick="openPrintableInvoice('${s.id}')">Invoice / PDF</button>
-                      ${f.balance > 0 ? `<button class="btn-primary" style="padding:5px 10px;font-size:11px;" onclick="collectSalePayment('${s.id}')">Collect</button>` : ''}
+                      ${f.balance > 0 ? `<button class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="collectSalePayment('${s.id}')">Collect</button>` : ''}
                     </div>
                   </td>
                 </tr>
@@ -286,16 +286,16 @@ window.renderPurchasesModule = function() {
               const br = erp.branches.find(b => b.id === p.branchId)?.name || p.branchId;
               return `
                 <tr>
-                  <td><span class="badge badge-gold">${p.id}</span></td>
-                  <td>${p.date}</td>
-                  <td><strong>${p.supplierName}</strong></td>
-                  <td>${br}</td>
-                  <td>${p.productName} <span class="text-muted">(${p.sku})</span></td>
-                  <td class="tabular">${p.qty}</td>
-                  <td class="tabular"><strong>${fmt(p.totalCost)}</strong></td>
-                  <td class="tabular">${fmt(p.amountPaid)}<div class="${due>0?'text-red':'text-muted'}">Due: ${fmt(due)}</div></td>
-                  <td><span class="badge ${p.status==='Paid'?'badge-green':'badge-amber'}">${p.status}</span></td>
-                  <td>${due > 0 ? `<button class="btn-primary" style="padding:5px 10px;font-size:11px;" onclick="paySupplier('${p.id}')">Pay Balance</button>` : '-'}</td>
+                  <td data-label="PO #"><span class="badge badge-gold">${p.id}</span></td>
+                  <td data-label="Date">${p.date}</td>
+                  <td data-label="Supplier"><strong>${p.supplierName}</strong></td>
+                  <td data-label="Branch">${br}</td>
+                  <td data-label="Product">${p.productName} <span class="text-muted">(${p.sku})</span></td>
+                  <td data-label="Qty" class="tabular">${p.qty}</td>
+                  <td data-label="Total" class="tabular"><strong>${fmt(p.totalCost)}</strong></td>
+                  <td data-label="Paid / Due" class="tabular">${fmt(p.amountPaid)} <span class="${due>0?'text-red':'text-muted'}">(Due: ${fmt(due)})</span></td>
+                  <td data-label="Status"><span class="badge ${p.status==='Paid'?'badge-green':'badge-amber'}">${p.status}</span></td>
+                  <td class="cell-actions">${due > 0 ? `<button class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="paySupplier('${p.id}')">Pay Balance</button>` : '-'}</td>
                 </tr>
               `;
             }).join('')}
@@ -401,12 +401,12 @@ window.renderCustomersModule = function() {
               const due = orders.reduce((sum, s) => sum + Math.max(0, Number(s.totalAmount || 0) - Number(s.amountPaid || 0)), 0);
               return `
                 <tr>
-                  <td><strong>${c.name}</strong><div class="text-muted">${c.address}</div></td>
-                  <td><span class="badge ${c.type==='Wholesale'?'badge-gold':''}">${c.type}</span></td>
-                  <td>${c.email}<div class="text-muted">${c.phone}</div></td>
-                  <td class="tabular">${c.minOrderQty || 1}</td>
-                  <td class="tabular"><strong>${fmt(total)}</strong> (${orders.length} orders)</td>
-                  <td class="tabular ${due>0?'text-red':'text-green'}"><strong>${fmt(due)}</strong></td>
+                  <td class="cell-main"><strong>${c.name}</strong><div class="text-muted">${c.address}</div></td>
+                  <td data-label="Type"><span class="badge ${c.type==='Wholesale'?'badge-gold':''}">${c.type}</span></td>
+                  <td data-label="Contact">${c.email} <span class="text-muted">${c.phone}</span></td>
+                  <td data-label="MOQ" class="tabular">${c.minOrderQty || 1}</td>
+                  <td data-label="Purchases" class="tabular"><strong>${fmt(total)}</strong> (${orders.length})</td>
+                  <td data-label="Balance" class="tabular ${due>0?'text-red':'text-green'}"><strong>${fmt(due)}</strong></td>
                 </tr>
               `;
             }).join('')}
@@ -464,13 +464,13 @@ window.renderInvestorsModule = function() {
               const bal = inv.initialCapital + inv.contributions - inv.withdrawals + inv.profitDistributed;
               return `
                 <tr>
-                  <td><strong>${inv.name}</strong><div class="text-muted">${inv.email} • ${inv.contact}</div></td>
-                  <td class="tabular"><span class="badge badge-gold">${inv.sharePct}%</span></td>
-                  <td class="tabular">${fmt(inv.initialCapital)}</td>
-                  <td class="tabular text-green">+ ${fmt(inv.contributions)}</td>
-                  <td class="tabular text-red">- ${fmt(inv.withdrawals)}</td>
-                  <td class="tabular text-gold">+ ${fmt(inv.profitDistributed)}</td>
-                  <td class="tabular"><strong>${fmt(bal)}</strong></td>
+                  <td class="cell-main"><strong>${inv.name}</strong><div class="text-muted">${inv.email} • ${inv.contact}</div></td>
+                  <td data-label="Share" class="tabular"><span class="badge badge-gold">${inv.sharePct}%</span></td>
+                  <td data-label="Initial" class="tabular">${fmt(inv.initialCapital)}</td>
+                  <td data-label="Added" class="tabular text-green">+ ${fmt(inv.contributions)}</td>
+                  <td data-label="Withdrawn" class="tabular text-red">- ${fmt(inv.withdrawals)}</td>
+                  <td data-label="Profit" class="tabular text-gold">+ ${fmt(inv.profitDistributed)}</td>
+                  <td data-label="Balance" class="tabular"><strong>${fmt(bal)}</strong></td>
                 </tr>
               `;
             }).join('')}
@@ -487,12 +487,12 @@ window.renderInvestorsModule = function() {
           <tbody>
             ${erp.cashLedger.map(c => `
               <tr>
-                <td>${c.date}</td>
-                <td><span class="badge">${c.type}</span></td>
-                <td><strong>${c.person}</strong></td>
-                <td>${c.holder}</td>
-                <td class="tabular ${c.amount>=0?'text-green':'text-red'}"><strong>${c.amount>=0?'+ ':''}${fmt(c.amount)}</strong></td>
-                <td class="text-muted">${c.note}</td>
+                <td data-label="Date">${c.date}</td>
+                <td data-label="Type"><span class="badge">${c.type}</span></td>
+                <td data-label="Person"><strong>${c.person}</strong></td>
+                <td data-label="Held By">${c.holder}</td>
+                <td data-label="Amount" class="tabular ${c.amount>=0?'text-green':'text-red'}"><strong>${c.amount>=0?'+ ':''}${fmt(c.amount)}</strong></td>
+                <td data-label="Note" class="text-muted">${c.note}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -558,12 +558,12 @@ window.renderUsersModule = function() {
           <tbody>
             ${erp.users.map(u => `
               <tr>
-                <td><strong>${u.name}</strong></td>
-                <td>${u.email}<div class="text-muted">${u.phone}</div></td>
-                <td><span class="badge badge-gold">${window.ROLE_META[u.role]?.label || u.role}</span></td>
-                <td>${u.branchId === 'ALL' ? 'All Branches' : (erp.branches.find(b => b.id === u.branchId)?.name || u.branchId)}</td>
-                <td><span class="badge ${u.status==='Active'?'badge-green':'badge-red'}">${u.status}</span></td>
-                <td>${u.email.toLowerCase() === window.MAIN_ADMIN_EMAIL.toLowerCase() ? '<span class="text-muted">Protected Owner</span>' : `<button class="btn-outline" onclick="toggleUserStatus('${u.id}')">${u.status==='Active'?'Disable':'Reactivate'}</button>`}</td>
+                <td class="cell-main"><strong>${u.name}</strong></td>
+                <td data-label="Contact">${u.email} <span class="text-muted">${u.phone}</span></td>
+                <td data-label="Role"><span class="badge badge-gold">${window.ROLE_META[u.role]?.label || u.role}</span></td>
+                <td data-label="Branch">${u.branchId === 'ALL' ? 'All Branches' : (erp.branches.find(b => b.id === u.branchId)?.name || u.branchId)}</td>
+                <td data-label="Status"><span class="badge ${u.status==='Active'?'badge-green':'badge-red'}">${u.status}</span></td>
+                <td class="cell-actions">${u.email.toLowerCase() === window.MAIN_ADMIN_EMAIL.toLowerCase() ? '<span class="text-muted">Protected Owner</span>' : `<button class="btn-outline" onclick="toggleUserStatus('${u.id}')">${u.status==='Active'?'Disable':'Reactivate'}</button>`}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -577,7 +577,7 @@ window.renderUsersModule = function() {
         <table class="erp-table">
           <thead><tr><th>Time</th><th>User</th><th>Role</th><th>Action</th></tr></thead>
           <tbody>
-            ${erp.auditLogs.slice(0, 25).map(l => `<tr><td>${l.time}</td><td><strong>${l.user}</strong></td><td><span class="badge">${l.role}</span></td><td>${l.action}</td></tr>`).join('')}
+            ${erp.auditLogs.slice(0, 25).map(l => `<tr><td data-label="Time">${l.time}</td><td data-label="User"><strong>${l.user}</strong></td><td data-label="Role"><span class="badge">${l.role}</span></td><td data-label="Action">${l.action}</td></tr>`).join('')}
           </tbody>
         </table>
       </div>

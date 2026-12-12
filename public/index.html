@@ -73,6 +73,24 @@
       <!-- Active Module Viewport -->
       <main id="erpContent" class="erp-content"></main>
     </div>
+
+    <!-- Mobile One-Handed Bottom Navigation -->
+    <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Mobile Quick Navigation">
+      <div class="mobile-bottom-pill">
+        <button class="mob-pill-btn" id="mob-dashboard" onclick="navigate('dashboard')">
+          <span class="mob-pill-ico">📊</span><span>Home</span>
+        </button>
+        <button class="mob-pill-btn" id="mob-sales" onclick="navigate('sales')">
+          <span class="mob-pill-ico">🧾</span><span>Sales</span>
+        </button>
+        <button class="mob-pill-btn" id="mob-products" onclick="navigate('products')">
+          <span class="mob-pill-ico">📦</span><span>Stock</span>
+        </button>
+        <button class="mob-pill-btn" onclick="toggleSidebar(true)">
+          <span class="mob-pill-ico">☰</span><span>Menu</span>
+        </button>
+      </div>
+    </nav>
   </div>
 
   <!-- Toast -->

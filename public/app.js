@@ -277,6 +277,7 @@ function handleReset() {
 }
 
 function logout() {
+  toggleSidebar(false);
   erp.currentUserId = null;
   saveERP();
   renderApp(false);
@@ -336,9 +337,22 @@ function renderApp(shouldSave = true) {
     return `<button class="nav-item ${erp.activeNav === id ? 'active' : ''}" onclick="navigate('${id}')"><span>${ico}</span><span>${lbl}</span></button>`;
   }).join('');
 
+  // Sync mobile bottom nav
+  const mobNav = document.getElementById('mobileBottomNav');
+  const isPortal = u.role === 'customer' || u.role === 'wholesale_customer' || u.role === 'supplier' || u.role === 'investor';
+  if (mobNav) {
+    mobNav.classList.toggle('hidden', isPortal);
+    ['dashboard', 'sales', 'products'].forEach(t => {
+      const btn = document.getElementById('mob-' + t);
+      if (btn) {
+        btn.classList.toggle('hidden', !meta.nav.includes(t));
+        btn.classList.toggle('active', erp.activeNav === t);
+      }
+    });
+  }
+
   // Branch selector
   const branchSel = document.getElementById('globalBranchSelect');
-  const isPortal = u.role === 'customer' || u.role === 'wholesale_customer' || u.role === 'supplier' || u.role === 'investor';
   if (isPortal) {
     branchSel.classList.add('hidden');
   } else {
@@ -513,7 +527,7 @@ function renderProducts() {
         <button class="btn-primary" onclick="openProductModal(null)">+ Add Product</button>
       </div>
 
-      <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:14px;">
+      <div class="filter-bar">
         <input class="input" placeholder="Search SKU, barcode, name, brand..." value="${uiState.prodSearch}" oninput="uiState.prodSearch=this.value; renderApp(false)" />
         <select class="select" onchange="uiState.prodCat=this.value; renderApp(false)">
           <option value="ALL">All Categories</option>
@@ -547,26 +561,26 @@ function renderProducts() {
               const potVal = qty * p.sellingPrice;
               return `
                 <tr>
-                  <td>
+                  <td class="cell-main">
                     <div style="display:flex;align-items:center;gap:10px;">
-                      <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="thumb-sm" />
+                      <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="thumb-sm" loading="lazy" />
                       <div>
                         <div style="font-weight:600;">${p.name}</div>
                         <div class="text-muted">${p.brand} • ${p.category}</div>
                       </div>
                     </div>
                   </td>
-                  <td class="tabular"><span class="badge badge-gold">${p.sku}</span><div class="text-muted">${p.barcode || '-'}</div></td>
-                  ${canSeeProfit ? `<td class="tabular">${fmt(p.purchasePrice)}</td>` : ''}
-                  <td class="tabular"><strong>${fmt(p.sellingPrice)}</strong><div class="text-muted">W: ${fmt(p.wholesalePrice)}</div></td>
-                  <td class="tabular"><strong>${qty}</strong> Units<div class="text-muted">${getStockBadge(qty, p.minStock)}</div></td>
-                  <td class="tabular">${canSeeProfit ? fmt(stockCost) : '-'}<div class="text-green">Pot: ${fmt(potVal)}</div></td>
-                  <td><span class="badge ${p.status==='Active'?'badge-green':'badge-red'}">${p.status}</span></td>
-                  <td>
-                    <div style="display:flex;gap:4px;flex-wrap:wrap;">
-                      <button class="btn-outline" style="padding:5px 8px;font-size:11px;" onclick="openProductDetail('${p.sku}')">Print</button>
-                      <button class="btn-outline" style="padding:5px 8px;font-size:11px;" onclick="openProductModal('${p.sku}')">Edit</button>
-                      <button class="btn-outline" style="padding:5px 8px;font-size:11px;" onclick="openStockAdjustModal('${p.sku}')">Adjust</button>
+                  <td data-label="SKU" class="tabular"><span class="badge badge-gold">${p.sku}</span><div class="text-muted">${p.barcode || '-'}</div></td>
+                  ${canSeeProfit ? `<td data-label="Cost" class="tabular">${fmt(p.purchasePrice)}</td>` : ''}
+                  <td data-label="Price" class="tabular"><strong>${fmt(p.sellingPrice)}</strong><div class="text-muted">W: ${fmt(p.wholesalePrice)}</div></td>
+                  <td data-label="Stock" class="tabular"><strong>${qty}</strong> Units ${getStockBadge(qty, p.minStock)}</td>
+                  <td data-label="Valuation" class="tabular">${canSeeProfit ? fmt(stockCost) : '-'}<div class="text-green">Pot: ${fmt(potVal)}</div></td>
+                  <td data-label="Status"><span class="badge ${p.status==='Active'?'badge-green':'badge-red'}">${p.status}</span></td>
+                  <td class="cell-actions">
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;width:100%;">
+                      <button class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="openProductDetail('${p.sku}')">Print</button>
+                      <button class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="openProductModal('${p.sku}')">Edit</button>
+                      <button class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="openStockAdjustModal('${p.sku}')">Adjust</button>
                     </div>
                   </td>
                 </tr>
@@ -809,14 +823,14 @@ function renderBranches() {
               const toB = erp.branches.find(b => b.id === t.toBranchId)?.name || t.toBranchId;
               return `
                 <tr>
-                  <td><span class="badge badge-gold">${t.id}</span></td>
-                  <td>${t.date}</td>
-                  <td>${fromB} → <strong>${toB}</strong></td>
-                  <td>${t.sku}</td>
-                  <td class="tabular"><strong>${t.qty}</strong></td>
-                  <td>${t.sentBy}</td>
-                  <td><span class="badge ${t.status==='Received'?'badge-green':'badge-amber'}">${t.status}</span></td>
-                  <td>${t.status === 'In Transit' ? `<button class="btn-primary" style="padding:5px 10px;font-size:11px;" onclick="confirmTransfer('${t.id}')">Confirm Receipt</button>` : `<span class="text-muted">By ${t.receivedBy}</span>`}</td>
+                  <td data-label="Transfer ID"><span class="badge badge-gold">${t.id}</span></td>
+                  <td data-label="Date">${t.date}</td>
+                  <td data-label="Route">${fromB} → <strong>${toB}</strong></td>
+                  <td data-label="Product">${t.sku}</td>
+                  <td data-label="Qty" class="tabular"><strong>${t.qty}</strong></td>
+                  <td data-label="Sent By">${t.sentBy}</td>
+                  <td data-label="Status"><span class="badge ${t.status==='Received'?'badge-green':'badge-amber'}">${t.status}</span></td>
+                  <td class="cell-actions">${t.status === 'In Transit' ? `<button class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="confirmTransfer('${t.id}')">Confirm Receipt</button>` : `<span class="text-muted">By ${t.receivedBy}</span>`}</td>
                 </tr>
               `;
             }).join('')}

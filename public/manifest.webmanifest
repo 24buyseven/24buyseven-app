@@ -1,0 +1,23 @@
+{
+  "name": "24 Buy Seven — POS & Inventory",
+  "short_name": "24 Buy Seven",
+  "description": "24/7 Live Commerce & Offline Retail POS, Daily Sales & Inventory Manager (AED).",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#181D23",
+  "theme_color": "#181D23",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "assets/apple_touch_icon_180x180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/app_icon_512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

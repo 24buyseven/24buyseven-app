@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>24 Buy Seven — POS, Daily Sales & Inventory (AED)</title>
+  <meta name="description" content="24 Buy Seven POS, Daily Sales & Inventory Manager for 24/7 online live-commerce and offline retail in AED." />
+  <meta name="theme-color" content="#181D23" />
+
+  <!-- Brand Favicons & PWA Icons -->
+  <link rel="icon" href="assets/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon_32x32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon_16x16.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple_touch_icon_180x180.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+
+  <!-- Brand Typography: Outfit & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Desktop Sidebar Rail (hidden on mobile) -->
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-brand" onclick="openModal('staffModal')" role="button" tabindex="0">
+        <img src="assets/app_icon_512x512.png" alt="24 Buy Seven Logo" class="brand-logo" />
+        <div>
+          <div class="brand-title font-display">24 <span>Buy</span> Seven</div>
+          <div class="brand-sub" id="sidebarChannelLabel">All Channels • AED</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="side-btn" id="side-report" onclick="switchTab('report')">
+          <span class="nav-ico">📊</span><span>Report</span>
+        </button>
+        <button class="side-btn" id="side-add" onclick="switchTab('add')">
+          <span class="nav-ico">＋</span><span>Add Sale / Exp</span>
+        </button>
+        <button class="side-btn" id="side-sales" onclick="switchTab('sales')">
+          <span class="nav-ico">🧾</span><span>Sales &amp; Log</span>
+        </button>
+        <button class="side-btn" id="side-stock" onclick="switchTab('stock')">
+          <span class="nav-ico">📦</span><span>Stock &amp; SKUs</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="side-action" onclick="openModal('staffModal')">⚙️ Store &amp; Staff</button>
+        <button class="side-action" onclick="openModal('exportModal')">↗ Export CSV / PDF</button>
+        <div class="sync-pill" id="syncBadgeDesktop">
+          <span class="dot"></span>
+          <span id="syncTextDesktop">Offline-Ready</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-wrap">
+      <!-- Mobile / Compact Top Header -->
+      <header class="topbar">
+        <button class="topbar-brand" onclick="openModal('staffModal')">
+          <img src="assets/app_icon_512x512.png" alt="24 Buy Seven" class="brand-logo-sm" />
+          <div>
+            <div class="brand-title font-display">24 <span>Buy</span> Seven <small>▾</small></div>
+            <div class="brand-sub" id="topbarChannelLabel">All Channels • AED</div>
+          </div>
+        </button>
+        <div class="topbar-actions">
+          <span class="sync-pill" id="syncBadgeMobile">
+            <span class="dot"></span>
+            <span id="syncTextMobile">Synced</span>
+          </span>
+          <button class="icon-btn" onclick="openModal('exportModal')" title="Export Reports">↗</button>
+        </div>
+      </header>
+
+      <!-- Dynamic Screen Content -->
+      <main id="mainContent" class="main-content"></main>
+    </div>
+
+    <!-- Mobile Floating Bottom Pill Bar -->
+    <nav class="bottom-nav" aria-label="Mobile Navigation">
+      <div class="bottom-pill">
+        <button class="pill-btn" id="mob-add" onclick="switchTab('add')">
+          <span class="pill-ico">＋</span><span>Add</span>
+        </button>
+        <button class="pill-btn" id="mob-sales" onclick="switchTab('sales')">
+          <span class="pill-ico">🧾</span><span>Sales</span>
+        </button>
+        <button class="pill-btn" id="mob-stock" onclick="switchTab('stock')">
+          <span class="pill-ico">📦</span><span>Stock</span>
+        </button>
+        <button class="pill-btn" id="mob-report" onclick="switchTab('report')">
+          <span class="pill-ico">📊</span><span>Report</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <!-- Modal Overlay -->
+  <div id="modalBackdrop" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal()">
+    <div id="modalBody" class="modal-card"></div>
+  </div>
+
+  <!-- Firebase & App Scripts -->
+  <script type="module" src="firebase-sync.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

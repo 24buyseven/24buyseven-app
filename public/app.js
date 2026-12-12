@@ -1,855 +1,922 @@
-// 24 Buy Seven — Web & Mobile POS, Daily Sales & Inventory Logic
+// 24BuySeven ERP — Core Engine, Auth Gate, Dashboard, Products & Branches
 
-const STORAGE_KEY = '24buyseven_state_v1';
-const FALLBACK_IMG = 'assets/app_icon_512x512.png';
-
-const defaultProducts = [
-  { sku: 'SKU-001', name: 'Classic Chronograph Watch', category: 'Watches', brand: 'TimeCraft', cost: 45, sell: 95, stock: 14, min: 5, variant: '42mm Steel', image: 'assets/products/chrono_watch.jpg' },
-  { sku: 'SKU-002', name: 'Minimalist Leather Watch', category: 'Watches', brand: 'TimeCraft', cost: 30, sell: 68, stock: 3, min: 4, variant: 'Black Strap', image: 'assets/products/leather_watch.jpg' },
-  { sku: 'SKU-003', name: 'Polarized Aviator Shades', category: 'Sunglasses & Optical', brand: 'SunLux', cost: 22, sell: 55, stock: 19, min: 5, variant: 'Gold Frame', image: 'assets/products/aviator_shades.jpg' },
-  { sku: 'SKU-004', name: 'Oud Royale Eau de Parfum', category: 'Perfumes', brand: 'Al Noor', cost: 28, sell: 75, stock: 11, min: 4, variant: '100ml', image: 'assets/products/oud_perfume.jpg' },
-  { sku: 'SKU-005', name: 'Sterling Curb Chain', category: 'Jewelry', brand: '247 Studio', cost: 35, sell: 85, stock: 0, min: 3, variant: '20 inch', image: 'assets/products/curb_chain.jpg' },
-  { sku: 'SKU-006', name: 'Signature Watch & Eyewear Set', category: 'Accessories', brand: '247 Studio', cost: 52, sell: 105, stock: 8, min: 3, variant: 'Gift Box', image: 'assets/products/gift_set.jpg' }
-];
-
-const defaultState = {
-  activeTab: 'report',
-  activeChannelFilter: 'All', // All | Online | Offline
-  salesFilter: 'All',
-  salesSearch: '',
-  stockFilter: 'All',
-  stockCategory: 'All',
-  stockSearch: '',
-  chartMode: 'sales',
-  addMode: 'sale',
-  staffPermissions: {
-    editStock: true,
-    showProfit: true
-  },
-  products: defaultProducts,
-  transactions: [
-    { id: 'INV-2012', type: 'sale', date: '2026-12-11', time: '18:22', customer: 'Sarah Ahmed', channel: 'Online', method: 'COD', status: 'Unpaid', items: [{ sku: 'SKU-006', name: 'Signature Watch & Eyewear Set', qty: 2, sell: 105, cost: 52 }], discount: 0 },
-    { id: 'INV-2011', type: 'sale', date: '2026-12-11', time: '16:40', customer: 'Omar Khan', channel: 'Offline', method: 'Card', status: 'Paid', items: [{ sku: 'SKU-001', name: 'Classic Chronograph Watch', qty: 1, sell: 95, cost: 45 }, { sku: 'SKU-003', name: 'Polarized Aviator Shades', qty: 1, sell: 55, cost: 22 }], discount: 10 },
-    { id: 'EXP-104', type: 'expense', date: '2026-12-11', time: '14:10', category: 'Stall / Table Rental', description: 'Mall Kiosk Weekend Fee', amount: 120, channel: 'Offline', method: 'Cash' },
-    { id: 'INV-2010', type: 'sale', date: '2026-12-10', time: '20:15', customer: 'Walk-in Customer', channel: 'Offline', method: 'Cash', status: 'Paid', items: [{ sku: 'SKU-004', name: 'Oud Royale Eau de Parfum', qty: 3, sell: 75, cost: 28 }], discount: 0 },
-    { id: 'EXP-103', type: 'expense', date: '2026-12-10', time: '11:30', category: 'Marketing & Advertising', description: 'Live Commerce TikTok Boost', amount: 150, channel: 'Online', method: 'Card' },
-    { id: 'INV-2009', type: 'sale', date: '2026-12-09', time: '19:05', customer: 'Layla Mansoor', channel: 'Online', method: 'Bank Transfer', status: 'Unpaid', items: [{ sku: 'SKU-002', name: 'Minimalist Leather Watch', qty: 2, sell: 68, cost: 30 }], discount: 0 },
-    { id: 'INV-2008', type: 'sale', date: '2026-12-08', time: '15:50', customer: 'Tariq Ali', channel: 'Online', method: 'Card', status: 'Paid', items: [{ sku: 'SKU-005', name: 'Sterling Curb Chain', qty: 3, sell: 85, cost: 35 }], discount: 0 }
-  ],
-  cart: [{ sku: 'SKU-001', qty: 1 }]
-};
-
-function loadState() {
+function loadERP() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(window.ERP_STORAGE_KEY);
     if (raw) {
-      const parsed = { ...defaultState, ...JSON.parse(raw) };
-      // Backfill sample images if cached products don't have an image yet
-      parsed.products = (parsed.products || []).map(p => {
-        if (!p.image) {
-          const def = defaultProducts.find(d => d.sku === p.sku);
-          return { ...p, image: def ? def.image : FALLBACK_IMG };
-        }
-        return p;
-      });
-      return parsed;
+      const parsed = JSON.parse(raw);
+      return { ...window.createDefaultERPState(), ...parsed };
     }
   } catch (e) {}
-  return structuredClone(defaultState);
+  return window.createDefaultERPState();
 }
 
-let state = loadState();
-let pendingProductImage = '';
+let erp = loadERP();
+let authTab = 'login'; // 'login' | 'register' | 'reset'
+let pendingImg = '';
+let uiState = {
+  prodSearch: '',
+  prodCat: 'ALL',
+  prodStatus: 'ALL',
+  salesSearch: '',
+  salesChannel: 'ALL',
+  salesStatus: 'ALL',
+  custType: 'ALL',
+  dashPeriod: 'month' // today | week | month | year
+};
 
-function persistState() {
+function saveERP() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(window.ERP_STORAGE_KEY, JSON.stringify(erp));
   } catch (e) {}
   if (window.pushToFirebase) {
-    window.pushToFirebase(state);
+    window.pushToFirebase(erp);
   }
 }
 
 window.applyRemoteState = function(remote) {
   if (!remote) return;
-  if (Array.isArray(remote.products)) state.products = remote.products;
-  if (Array.isArray(remote.transactions)) state.transactions = remote.transactions;
-  render(false);
+  if (Array.isArray(remote.products)) erp.products = remote.products;
+  if (Array.isArray(remote.sales)) erp.sales = remote.sales;
+  if (Array.isArray(remote.purchases)) erp.purchases = remote.purchases;
+  renderApp(false);
 };
 
 // --- Helpers ---
-function fmtAED(n) {
-  return 'AED ' + Number(n).toLocaleString('en-AE', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+function fmt(n) {
+  const cur = (erp.settings && erp.settings.currency) || 'AED';
+  return `${cur} ${Number(n || 0).toLocaleString('en-AE', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
-function getProductImg(sku) {
-  const p = state.products.find(x => x.sku === sku);
-  return (p && p.image) ? p.image : FALLBACK_IMG;
+function nowStr() {
+  const d = new Date();
+  return d.toISOString().slice(0, 10) + ' ' + d.toTimeString().slice(0, 5);
 }
-function getStockStatus(p) {
-  if (p.stock <= 0) return 'Out of Stock';
-  if (p.stock <= p.min) return 'Low Stock';
-  return 'In Stock';
+function todayDate() {
+  return new Date().toISOString().slice(0, 10);
 }
-function calcSaleTotals(tx) {
-  const gross = tx.items.reduce((s, i) => s + i.sell * i.qty, 0);
-  const total = Math.max(0, gross - (tx.discount || 0));
-  const cogs = tx.items.reduce((s, i) => s + i.cost * i.qty, 0);
-  return { total, cogs, profit: total - cogs };
+function currentUser() {
+  return erp.users.find(u => u.id === erp.currentUserId) || null;
+}
+function roleMeta() {
+  const u = currentUser();
+  return u ? (window.ROLE_META[u.role] || window.ROLE_META.cashier) : window.ROLE_META.cashier;
+}
+function logAudit(action) {
+  const u = currentUser();
+  erp.auditLogs.unshift({
+    id: 'LOG-' + String(erp.auditLogs.length + 10),
+    time: nowStr(),
+    user: u ? u.name : 'System',
+    role: u ? u.role : 'system',
+    action
+  });
 }
 function showToast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg;
   t.classList.remove('hidden');
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
+  window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2800);
 }
 
-// --- Navigation ---
-function switchTab(tab) {
-  state.activeTab = tab;
-  render();
+function getProductStock(p, branchId = erp.selectedBranchId) {
+  if (!p.branchStock) return 0;
+  if (branchId === 'ALL') {
+    return Object.values(p.branchStock).reduce((s, v) => s + Number(v || 0), 0);
+  }
+  return Number(p.branchStock[branchId] || 0);
 }
 
-function updateNav() {
-  ['add', 'sales', 'stock', 'report'].forEach(t => {
-    const mob = document.getElementById('mob-' + t);
-    const side = document.getElementById('side-' + t);
-    if (mob) mob.classList.toggle('active', t === state.activeTab);
-    if (side) side.classList.toggle('active', t === state.activeTab);
-  });
+function getStockBadge(qty, min) {
+  if (qty <= 0) return '<span class="badge badge-red">Out of Stock</span>';
+  if (qty <= min) return '<span class="badge badge-amber">Low Stock</span>';
+  return '<span class="badge badge-green">In Stock</span>';
 }
 
-function render(shouldPersist = true) {
-  if (shouldPersist) persistState();
-  updateNav();
-  const chLabel = (state.activeChannelFilter === 'All' ? 'All Channels' : state.activeChannelFilter) + ' • AED';
-  const topLbl = document.getElementById('topbarChannelLabel');
-  const sideLbl = document.getElementById('sidebarChannelLabel');
-  if (topLbl) topLbl.textContent = chLabel;
-  if (sideLbl) sideLbl.textContent = chLabel;
-
-  const main = document.getElementById('mainContent');
-  if (state.activeTab === 'report') main.innerHTML = renderReport();
-  else if (state.activeTab === 'add') main.innerHTML = renderAdd();
-  else if (state.activeTab === 'sales') main.innerHTML = renderSales();
-  else if (state.activeTab === 'stock') main.innerHTML = renderStock();
+function getSaleFinancials(sale) {
+  const total = Number(sale.totalAmount || 0);
+  const cogs = (sale.items || []).reduce((s, i) => s + Number(i.unitCost || 0) * Number(i.qty || 0), 0);
+  const paid = Number(sale.amountPaid || 0);
+  return { total, cogs, profit: total - cogs, paid, balance: Math.max(0, total - paid) };
 }
 
-// --- Screens ---
-function renderReport() {
-  const showProfit = state.staffPermissions.showProfit;
-  const salesTx = state.transactions.filter(t => t.type === 'sale' && (state.activeChannelFilter === 'All' || t.channel === state.activeChannelFilter));
-  const expTx = state.transactions.filter(t => t.type === 'expense' && (state.activeChannelFilter === 'All' || t.channel === state.activeChannelFilter || t.channel === 'Both'));
+function generateBarcodeSVG(code) {
+  const str = String(code || '2470001');
+  let bars = '';
+  let x = 4;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    const w1 = (c % 3) + 1;
+    const w2 = ((c >> 2) % 2) + 1;
+    bars += `<rect x="${x}" y="2" width="${w1}" height="28" fill="currentColor"/>`;
+    x += w1 + w2 + 1;
+  }
+  return `<svg viewBox="0 0 ${Math.max(x + 4, 80)} 36" style="height:36px;width:auto;" aria-label="Barcode ${str}">${bars}</svg>`;
+}
 
-  let totalRevenue = 0, totalCogs = 0, unpaidTotal = 0, unpaidCount = 0, onlineRev = 0, offlineRev = 0;
-  salesTx.forEach(tx => {
-    const { total, cogs } = calcSaleTotals(tx);
-    totalRevenue += total;
-    totalCogs += cogs;
-    if (tx.status === 'Unpaid') { unpaidTotal += total; unpaidCount++; }
-    if (tx.channel === 'Online') onlineRev += total; else offlineRev += total;
-  });
-  const totalExpenses = expTx.reduce((s, e) => s + e.amount, 0);
-  const netProfit = totalRevenue - totalCogs - totalExpenses;
-  const margin = totalRevenue > 0 ? Math.round((netProfit / totalRevenue) * 100) : 0;
-  const onlinePct = (onlineRev + offlineRev) > 0 ? Math.round((onlineRev / (onlineRev + offlineRev)) * 100) : 50;
+// --- Theme & Sidebar ---
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', erp.theme || 'dark');
+  const btn = document.getElementById('themeToggleBtn');
+  if (btn) btn.textContent = erp.theme === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode';
+}
 
-  const dayMap = {};
-  state.transactions.forEach(tx => {
-    if (!dayMap[tx.date]) dayMap[tx.date] = { sales: 0, profit: 0 };
-    if (tx.type === 'sale') {
-      const { total, profit } = calcSaleTotals(tx);
-      dayMap[tx.date].sales += total;
-      dayMap[tx.date].profit += profit;
-    } else {
-      dayMap[tx.date].profit -= tx.amount;
-    }
-  });
-  const days = Object.keys(dayMap).sort();
-  const maxVal = Math.max(100, ...days.map(d => Math.max(dayMap[d].sales, dayMap[d].profit)));
+function toggleTheme() {
+  erp.theme = erp.theme === 'dark' ? 'light' : 'dark';
+  applyTheme();
+  saveERP();
+}
 
-  return `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-      <div>
-        <h1 class="font-display" style="margin:0;font-size:20px;">Business Overview</h1>
-        <div class="text-muted" style="font-size:12px;">December 2026 • Live P&amp;L</div>
-      </div>
-      <button onclick="openModal('exportModal')" class="btn-secondary">↗ Export</button>
-    </div>
+function toggleSidebar(open) {
+  const sb = document.getElementById('erpSidebar');
+  const ov = document.getElementById('sidebarOverlay');
+  if (sb) sb.classList.toggle('open', open);
+  if (ov) ov.classList.toggle('hidden', !open);
+}
 
-    <div class="kpi-grid">
-      <div class="card">
-        <div class="kpi-label">Total Sales</div>
-        <div class="kpi-val font-display tabular">${fmtAED(totalRevenue)}</div>
-        <div class="kpi-sub">${salesTx.length} orders</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Net Profit</div>
-        <div class="kpi-val font-display tabular text-green">${showProfit ? fmtAED(netProfit) : 'Hidden'}</div>
-        <div class="kpi-sub text-green">${showProfit ? margin + '% net margin' : 'Staff restricted'}</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Operating Expenses</div>
-        <div class="kpi-val font-display tabular text-red">${fmtAED(totalExpenses)}</div>
-        <div class="kpi-sub">${expTx.length} entries</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Product Cost (COGS)</div>
-        <div class="kpi-val font-display tabular">${showProfit ? fmtAED(totalCogs) : 'Hidden'}</div>
-        <div class="kpi-sub">Inventory cost</div>
-      </div>
-    </div>
+function onBranchChange(val) {
+  erp.selectedBranchId = val;
+  renderApp(true);
+}
 
-    <div class="card" onclick="state.salesFilter='Unpaid'; switchTab('sales')" style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;border-color:rgba(230,161,34,0.4);">
-      <div>
-        <div class="text-gold" style="font-size:12px;font-weight:600;">To Collect (Unpaid / COD)</div>
-        <div class="font-display tabular" style="font-size:20px;font-weight:700;margin-top:2px;">${fmtAED(unpaidTotal)}</div>
-        <div class="text-muted" style="font-size:12px;">${unpaidCount} pending invoices • Click to manage</div>
-      </div>
-      <span class="text-gold" style="font-size:20px;font-weight:700;">›</span>
-    </div>
-
-    <div class="card" style="display:flex;flex-direction:column;gap:8px;">
-      <div style="display:flex;justify-content:space-between;font-size:12px;">
-        <strong>Channel Split</strong>
-        <span class="text-muted">Online ${onlinePct}% • Offline ${100 - onlinePct}%</span>
-      </div>
-      <div style="height:10px;border-radius:999px;background:var(--bg-obsidian);overflow:hidden;display:flex;">
-        <div style="width:${onlinePct}%;background:var(--gold);"></div>
-        <div style="width:${100 - onlinePct}%;background:var(--sky);"></div>
-      </div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;" class="text-muted tabular">
-        <span>● Online (Live): ${fmtAED(onlineRev)}</span>
-        <span>● Offline (Kiosk): ${fmtAED(offlineRev)}</span>
-      </div>
-    </div>
-
-    <div class="card" style="display:flex;flex-direction:column;gap:12px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;">
+// --- Authentication & Registration ---
+function renderAuth() {
+  const s = erp.settings;
+  const authEl = document.getElementById('authView');
+  authEl.innerHTML = `
+    <div class="auth-box">
+      <div class="auth-brand-pane">
         <div>
-          <div class="font-display" style="font-weight:700;font-size:15px;">Daily Trends</div>
-          <div class="text-muted" style="font-size:12px;">Last ${days.length} active days</div>
-        </div>
-        <div style="background:var(--bg-obsidian);padding:3px;border-radius:999px;display:flex;gap:2px;">
-          <button onclick="state.chartMode='sales'; render()" style="border:none;padding:5px 12px;border-radius:999px;font-size:12px;cursor:pointer;${state.chartMode==='sales'?'background:var(--gold);color:#181D23;font-weight:700;':'background:transparent;color:var(--muted);'}">Sales</button>
-          ${showProfit ? `<button onclick="state.chartMode='profit'; render()" style="border:none;padding:5px 12px;border-radius:999px;font-size:12px;cursor:pointer;${state.chartMode==='profit'?'background:var(--green);color:#181D23;font-weight:700;':'background:transparent;color:var(--muted);'}">Profit</button>` : ''}
-        </div>
-      </div>
-      <div class="chart-bars">
-        ${days.map(d => {
-          const val = Math.max(0, state.chartMode === 'sales' ? dayMap[d].sales : dayMap[d].profit);
-          const pct = Math.max(8, Math.round((val / maxVal) * 100));
-          const col = state.chartMode === 'sales' ? 'var(--gold)' : 'var(--green)';
-          return `
-            <div class="chart-col">
-              <span class="text-muted tabular" style="font-size:11px;">${Math.round(val)}</span>
-              <div class="chart-bar" style="height:${pct}%;background:${col};"></div>
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:24px;">
+            <img src="${s.logo || window.FALLBACK_IMG}" alt="${s.businessName}" class="brand-img" style="width:52px;height:52px;" />
+            <div>
+              <div class="font-display" style="font-size:22px;font-weight:800;">${s.businessName}</div>
+              <div style="font-size:12px;color:#E6A122;font-weight:600;">Business Management &amp; Accounting ERP</div>
             </div>
-          `;
-        }).join('')}
+          </div>
+          <h2 class="font-display" style="font-size:26px;margin:0 0 12px;line-height:1.2;">Complete Multi-Branch Retail, Inventory &amp; Financial Control.</h2>
+          <p style="color:#94A3B8;font-size:13px;margin:0;">Manage shops, online &amp; offline POS, stock transfers, suppliers, wholesale customers, investors, and cash flow in ${s.currency}.</p>
+        </div>
+
+        <div style="margin-top:28px;padding-top:18px;border-top:1px solid rgba(248,250,252,0.1);">
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#E6A122;font-weight:700;margin-bottom:8px;">Quick Role Demo Sign-In (Test Every Portal)</div>
+          <div class="demo-roles-grid">
+            ${erp.users.map(u => `
+              <button class="demo-role-btn" onclick="quickLogin('${u.id}')">
+                <div style="font-weight:700;font-size:12px;">${u.name}</div>
+                <div style="font-size:11px;color:#94A3B8;">${window.ROLE_META[u.role].label}</div>
+              </button>
+            `).join('')}
+          </div>
+        </div>
       </div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;" class="text-muted">
-        ${days.map(d => `<span style="flex:1;text-align:center;">${d.slice(5)}</span>`).join('')}
+
+      <div class="auth-form-pane">
+        <div style="display:flex;gap:8px;border-bottom:1px solid var(--border);padding-bottom:10px;">
+          <button class="btn-ghost ${authTab==='login'?'text-gold':''}" onclick="authTab='login'; renderAuth()">Sign In</button>
+          <button class="btn-ghost ${authTab==='register'?'text-gold':''}" onclick="authTab='register'; renderAuth()">Register</button>
+          <button class="btn-ghost ${authTab==='reset'?'text-gold':''}" onclick="authTab='reset'; renderAuth()">Reset Password</button>
+        </div>
+
+        ${authTab === 'login' ? `
+          <div>
+            <h3 class="font-display" style="margin:0 0 4px;">Sign in to ${s.businessName}</h3>
+            <div class="text-muted">Use your email or phone number and password.</div>
+          </div>
+          <div>
+            <label class="text-muted">Email or Phone Number</label>
+            <input id="loginId" class="input" placeholder="24buyseven.official@gmail.com or +971..." value="24buyseven.official@gmail.com" />
+          </div>
+          <div>
+            <label class="text-muted">Password</label>
+            <input id="loginPass" class="input" type="password" placeholder="••••••••" value="admin247" />
+          </div>
+          <button class="btn-primary w-full" onclick="handleLogin()">Sign In</button>
+          <div class="text-muted" style="font-size:11px;">Protected Main Admin: <strong>${window.MAIN_ADMIN_EMAIL}</strong></div>
+        ` : authTab === 'register' ? `
+          <div>
+            <h3 class="font-display" style="margin:0 0 4px;">Create Account</h3>
+            <div class="text-muted">Register as a Retail or Wholesale Customer. Admin accounts are protected.</div>
+          </div>
+          <input id="regName" class="input" placeholder="Full Name / Business Name" />
+          <input id="regEmail" class="input" type="email" placeholder="Email Address" />
+          <input id="regPhone" class="input" type="tel" placeholder="Phone Number (+971...)" />
+          <select id="regRole" class="select">
+            <option value="customer">Retail Customer</option>
+            <option value="wholesale_customer">Wholesale / Bulk Customer</option>
+          </select>
+          <input id="regPass" class="input" type="password" placeholder="Create Password" />
+          <button class="btn-primary w-full" onclick="handleRegister()">Register &amp; Send Verification</button>
+        ` : `
+          <div>
+            <h3 class="font-display" style="margin:0 0 4px;">Password Reset &amp; Recovery</h3>
+            <div class="text-muted">Enter your registered email or phone to receive a recovery link.</div>
+          </div>
+          <input id="resetId" class="input" placeholder="Email or Phone Number" />
+          <button class="btn-primary w-full" onclick="handleReset()">Send Recovery Link</button>
+        `}
       </div>
     </div>
   `;
 }
 
-function renderAdd() {
-  if (state.addMode === 'expense') {
-    return `
-      <div class="seg-toggle">
-        <button onclick="state.addMode='sale'; render()" class="seg-btn">Sale</button>
-        <button onclick="state.addMode='expense'; render()" class="seg-btn active-red">Expense</button>
-      </div>
-      <div class="card" style="display:flex;flex-direction:column;gap:12px;">
-        <h2 class="font-display" style="margin:0;font-size:18px;">Log Operating Expense</h2>
-        <div>
-          <label class="text-muted" style="font-size:12px;display:block;margin-bottom:4px;">Category</label>
-          <select id="expCat" class="select">
-            <option>Stall / Table Rental</option>
-            <option>Packaging</option>
-            <option>Marketing &amp; Advertising</option>
-            <option>Delivery Charges</option>
-            <option>Transportation</option>
-            <option>Employee Payments</option>
-            <option>Storage</option>
-          </select>
-        </div>
-        <div>
-          <label class="text-muted" style="font-size:12px;display:block;margin-bottom:4px;">Description</label>
-          <input id="expDesc" class="input" type="text" placeholder="e.g. Branded gift boxes &amp; bubble wrap" />
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-          <div>
-            <label class="text-muted" style="font-size:12px;display:block;margin-bottom:4px;">Amount (AED)</label>
-            <input id="expAmt" class="input tabular" type="number" placeholder="120" />
-          </div>
-          <div>
-            <label class="text-muted" style="font-size:12px;display:block;margin-bottom:4px;">Channel</label>
-            <select id="expChan" class="select">
-              <option>Offline</option>
-              <option>Online</option>
-              <option>Both</option>
-            </select>
-          </div>
-        </div>
-        <button onclick="submitExpense()" class="btn-danger">Record Expense</button>
-      </div>
-    `;
+function quickLogin(userId) {
+  const u = erp.users.find(x => x.id === userId);
+  if (!u || u.status !== 'Active') { showToast('Account is disabled'); return; }
+  erp.currentUserId = u.id;
+  const meta = window.ROLE_META[u.role];
+  erp.activeNav = meta.nav[0];
+  erp.selectedBranchId = u.branchId && u.branchId !== 'ALL' ? u.branchId : 'ALL';
+  showToast(`Signed in as ${u.name} (${meta.label})`);
+  renderApp(true);
+}
+
+function handleLogin() {
+  const id = (document.getElementById('loginId').value || '').trim().toLowerCase();
+  const pass = document.getElementById('loginPass').value || '';
+  const u = erp.users.find(x => (x.email.toLowerCase() === id || x.phone.toLowerCase() === id) && x.passwordHash === pass);
+  if (!u) { showToast('Invalid credentials. Try Quick Role Demo Sign-In.'); return; }
+  if (u.status !== 'Active') { showToast('Account is disabled by Administrator.'); return; }
+  if (!u.verified) { showToast('Please verify your email first.'); return; }
+  quickLogin(u.id);
+}
+
+function handleRegister() {
+  const name = (document.getElementById('regName').value || '').trim();
+  const email = (document.getElementById('regEmail').value || '').trim().toLowerCase();
+  const phone = (document.getElementById('regPhone').value || '').trim();
+  const role = document.getElementById('regRole').value;
+  const pass = document.getElementById('regPass').value || '';
+  if (!name || (!email && !phone) || !pass) { showToast('Fill all required fields'); return; }
+  // Security rule: never allow registering with Main Admin email or elevating to admin
+  if (email === window.MAIN_ADMIN_EMAIL.toLowerCase()) {
+    showToast('Security Error: This email is reserved for the Main Administrator.');
+    return;
+  }
+  if (erp.users.some(x => email && x.email.toLowerCase() === email)) {
+    showToast('Email already registered.');
+    return;
+  }
+  const cusId = 'CUS-' + String(erp.customers.length + 10);
+  erp.customers.push({ id: cusId, name, type: role === 'wholesale_customer' ? 'Wholesale' : 'Retail', email, phone, address: 'Registered Online', minOrderQty: role === 'wholesale_customer' ? 5 : 1 });
+  const usrId = 'USR-' + String(erp.users.length + 10);
+  erp.users.push({ id: usrId, name, email, phone, role, branchId: 'ALL', linkedEntityId: cusId, status: 'Active', verified: true, passwordHash: pass });
+  logAudit(`New ${role} registered: ${name}`);
+  showToast('Verification complete! You can now sign in.');
+  authTab = 'login';
+  saveERP();
+  renderAuth();
+}
+
+function handleReset() {
+  const id = (document.getElementById('resetId').value || '').trim();
+  if (!id) { showToast('Enter your email or phone'); return; }
+  showToast(`Password recovery link sent to ${id}`);
+  authTab = 'login';
+  renderAuth();
+}
+
+function logout() {
+  erp.currentUserId = null;
+  saveERP();
+  renderApp(false);
+}
+
+// --- App Shell Rendering ---
+const NAV_LABELS = {
+  dashboard: ['📊', 'Dashboard'],
+  products: ['📦', 'Products & SKUs'],
+  branches: ['🏬', 'Branches & Transfers'],
+  sales: ['🧾', 'Sales & Invoices'],
+  purchases: ['🛒', 'Purchases & Stock In'],
+  customers: ['👥', 'Customers & Wholesale'],
+  investors: ['💼', 'Investors & Cash Flow'],
+  users: ['🛡️', 'Users & Activity Log'],
+  settings: ['⚙️', 'Brand & Settings'],
+  portal_customer: ['🛍️', 'My Account & Orders'],
+  portal_supplier: ['🚚', 'Supplier Portal'],
+  portal_investor: ['📈', 'Investor Portfolio']
+};
+
+function navigate(navId) {
+  erp.activeNav = navId;
+  toggleSidebar(false);
+  renderApp(true);
+}
+
+function renderApp(shouldSave = true) {
+  applyTheme();
+  if (shouldSave) saveERP();
+
+  const u = currentUser();
+  const authView = document.getElementById('authView');
+  const erpShell = document.getElementById('erpShell');
+
+  if (!u) {
+    authView.classList.remove('hidden');
+    erpShell.classList.add('hidden');
+    renderAuth();
+    return;
   }
 
-  const cartSubtotal = state.cart.reduce((s, c) => {
-    const p = state.products.find(x => x.sku === c.sku);
-    return s + (p ? p.sell * c.qty : 0);
-  }, 0);
-  const cartCost = state.cart.reduce((s, c) => {
-    const p = state.products.find(x => x.sku === c.sku);
-    return s + (p ? p.cost * c.qty : 0);
-  }, 0);
+  authView.classList.add('hidden');
+  erpShell.classList.remove('hidden');
+
+  const meta = roleMeta();
+  if (!meta.nav.includes(erp.activeNav)) erp.activeNav = meta.nav[0];
+
+  // Sidebar & Topbar Branding
+  document.getElementById('sidebarLogo').src = erp.settings.logo || window.FALLBACK_IMG;
+  document.getElementById('sidebarBrandName').textContent = erp.settings.businessName;
+  document.getElementById('sidebarRoleBadge').textContent = meta.label;
+  document.getElementById('topbarUserChip').textContent = `${u.name} (${meta.label})`;
+
+  document.getElementById('sidebarNav').innerHTML = meta.nav.map(id => {
+    const [ico, lbl] = NAV_LABELS[id];
+    return `<button class="nav-item ${erp.activeNav === id ? 'active' : ''}" onclick="navigate('${id}')"><span>${ico}</span><span>${lbl}</span></button>`;
+  }).join('');
+
+  // Branch selector
+  const branchSel = document.getElementById('globalBranchSelect');
+  const isPortal = u.role === 'customer' || u.role === 'wholesale_customer' || u.role === 'supplier' || u.role === 'investor';
+  if (isPortal) {
+    branchSel.classList.add('hidden');
+  } else {
+    branchSel.classList.remove('hidden');
+    const lockedBranch = u.branchId && u.branchId !== 'ALL' && u.role !== 'admin';
+    branchSel.disabled = lockedBranch;
+    branchSel.innerHTML = `<option value="ALL">All Branches</option>` +
+      erp.branches.map(b => `<option value="${b.id}" ${erp.selectedBranchId === b.id ? 'selected' : ''}>${b.name}</option>`).join('');
+  }
+
+  const [, title] = NAV_LABELS[erp.activeNav] || ['', 'Dashboard'];
+  document.getElementById('pageTitle').textContent = title;
+  document.getElementById('pageSubtitle').textContent = `${erp.settings.businessName} • ${erp.settings.currency}`;
+
+  // Route to Module
+  const c = document.getElementById('erpContent');
+  switch (erp.activeNav) {
+    case 'dashboard': c.innerHTML = renderDashboard(); break;
+    case 'products': c.innerHTML = renderProducts(); break;
+    case 'branches': c.innerHTML = renderBranches(); break;
+    case 'sales': c.innerHTML = window.renderSalesModule(); break;
+    case 'purchases': c.innerHTML = window.renderPurchasesModule(); break;
+    case 'customers': c.innerHTML = window.renderCustomersModule(); break;
+    case 'investors': c.innerHTML = window.renderInvestorsModule(); break;
+    case 'users': c.innerHTML = window.renderUsersModule(); break;
+    case 'settings': c.innerHTML = window.renderSettingsModule(); break;
+    case 'portal_customer': c.innerHTML = window.renderCustomerPortal(); break;
+    case 'portal_supplier': c.innerHTML = window.renderSupplierPortal(); break;
+    case 'portal_investor': c.innerHTML = window.renderInvestorPortal(); break;
+  }
+}
+
+// --- 4. Main Dashboard ---
+function renderDashboard() {
+  const brId = erp.selectedBranchId;
+  const sales = erp.sales.filter(s => brId === 'ALL' || s.branchId === brId);
+  const purchases = erp.purchases.filter(p => brId === 'ALL' || p.branchId === brId);
+  const expenses = erp.expenses.filter(e => brId === 'ALL' || e.branchId === brId);
+
+  let totalSales = 0, totalCogs = 0, customerReceivables = 0, onlineSales = 0, offlineSales = 0;
+  let todaySales = 0, weekSales = 0, monthSales = 0, yearSales = 0;
+  const today = todayDate();
+  const ym = today.slice(0, 7);
+  const yr = today.slice(0, 4);
+
+  sales.forEach(s => {
+    const f = getSaleFinancials(s);
+    totalSales += f.total;
+    totalCogs += f.cogs;
+    customerReceivables += f.balance;
+    if (s.channel === 'Online') onlineSales += f.total; else offlineSales += f.total;
+    if (s.date === today) todaySales += f.total;
+    if (s.date.slice(0, 7) === ym) monthSales += f.total;
+    if (s.date.slice(0, 4) === yr) yearSales += f.total;
+    weekSales += f.total; // simplified recent week
+  });
+
+  const totalPurchases = purchases.reduce((sum, p) => sum + Number(p.totalCost || 0), 0);
+  const supplierPayables = purchases.reduce((sum, p) => sum + Math.max(0, Number(p.totalCost || 0) - Number(p.amountPaid || 0)), 0);
+  const totalExpenses = expenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  const grossProfit = totalSales - totalCogs;
+  const netProfit = grossProfit - totalExpenses;
+
+  let invCost = 0, invPotential = 0, totalStockQty = 0, lowStock = 0, outStock = 0;
+  erp.products.forEach(p => {
+    const qty = getProductStock(p, brId);
+    totalStockQty += qty;
+    invCost += qty * p.purchasePrice;
+    invPotential += qty * p.sellingPrice;
+    if (qty <= 0) outStock++;
+    else if (qty <= p.minStock) lowStock++;
+  });
+
+  const totalCash = erp.branches
+    .filter(b => brId === 'ALL' || b.id === brId)
+    .reduce((sum, b) => sum + Number(b.cashBalance || 0), 0);
+
+  // Branch performance
+  const branchBars = erp.branches.map(b => {
+    const rev = erp.sales.filter(s => s.branchId === b.id).reduce((sum, s) => sum + Number(s.totalAmount || 0), 0);
+    return { name: b.name, rev };
+  });
+  const maxBr = Math.max(100, ...branchBars.map(x => x.rev));
+
+  // Expense breakdown
+  const expMap = {};
+  expenses.forEach(e => { expMap[e.category] = (expMap[e.category] || 0) + Number(e.amount || 0); });
 
   return `
-    <div class="seg-toggle">
-      <button onclick="state.addMode='sale'; render()" class="seg-btn active-gold">Sale</button>
-      <button onclick="state.addMode='expense'; render()" class="seg-btn">Expense</button>
+    <div class="kpi-grid-4">
+      <div class="card"><div class="kpi-label">Total Sales</div><div class="kpi-value tabular">${fmt(totalSales)}</div><div class="kpi-sub">Online: ${fmt(onlineSales)} • Offline: ${fmt(offlineSales)}</div></div>
+      <div class="card"><div class="kpi-label">Net Profit</div><div class="kpi-value tabular text-green">${fmt(netProfit)}</div><div class="kpi-sub">Gross: ${fmt(grossProfit)} • Exp: ${fmt(totalExpenses)}</div></div>
+      <div class="card"><div class="kpi-label">Inventory Value (Cost)</div><div class="kpi-value tabular">${fmt(invCost)}</div><div class="kpi-sub">Potential Sales: ${fmt(invPotential)}</div></div>
+      <div class="card"><div class="kpi-label">Total Cash Available</div><div class="kpi-value tabular text-gold">${fmt(totalCash)}</div><div class="kpi-sub">Across ${brId === 'ALL' ? erp.branches.length + ' branches' : 'selected branch'}</div></div>
+
+      <div class="card"><div class="kpi-label">Total Purchases</div><div class="kpi-value tabular">${fmt(totalPurchases)}</div><div class="kpi-sub">${purchases.length} purchase orders</div></div>
+      <div class="card"><div class="kpi-label">Customer Receivables</div><div class="kpi-value tabular text-amber">${fmt(customerReceivables)}</div><div class="kpi-sub">Outstanding invoices</div></div>
+      <div class="card"><div class="kpi-label">Supplier Payables</div><div class="kpi-value tabular text-red">${fmt(supplierPayables)}</div><div class="kpi-sub">Pending supplier bills</div></div>
+      <div class="card"><div class="kpi-label">Catalog &amp; Stock Alerts</div><div class="kpi-value tabular">${erp.products.length} SKUs / ${totalStockQty} Qty</div><div class="kpi-sub"><span class="text-amber">${lowStock} Low</span> • <span class="text-red">${outStock} Out</span></div></div>
     </div>
 
-    <div class="card" style="display:flex;flex-direction:column;gap:14px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;">
-        <h2 class="font-display" style="margin:0;font-size:18px;">New Sale</h2>
-        <button onclick="quickScanBarcode()" class="btn-secondary">▥ Scan Barcode</button>
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Sales Period Overview</h2>
+        <span class="badge badge-gold">Live Auto-Updated</span>
+      </div>
+      <div class="kpi-grid-4">
+        <div><div class="kpi-label">Today's Sales</div><div class="font-display tabular" style="font-size:18px;font-weight:700;">${fmt(todaySales)}</div></div>
+        <div><div class="kpi-label">Weekly Sales</div><div class="font-display tabular" style="font-size:18px;font-weight:700;">${fmt(weekSales)}</div></div>
+        <div><div class="kpi-label">Monthly Sales</div><div class="font-display tabular" style="font-size:18px;font-weight:700;">${fmt(monthSales)}</div></div>
+        <div><div class="kpi-label">Yearly Sales</div><div class="font-display tabular" style="font-size:18px;font-weight:700;">${fmt(yearSales)}</div></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-header"><h2 class="card-title">Branch Sales Performance</h2></div>
+        <div class="bar-chart">
+          ${branchBars.map(b => `
+            <div class="bar-col">
+              <span class="text-muted tabular">${fmt(b.rev)}</span>
+              <div class="bar-fill" style="height:${Math.max(10, Math.round((b.rev / maxBr) * 100))}%;background:var(--gold);"></div>
+            </div>
+          `).join('')}
+        </div>
+        <div style="display:flex;justify-content:space-around;margin-top:8px;font-size:11px;" class="text-muted">
+          ${branchBars.map(b => `<span>${b.name}</span>`).join('')}
+        </div>
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        <div>
-          <label class="text-muted" style="font-size:12px;display:block;margin-bottom:4px;">Customer</label>
-          <input id="saleCust" class="input" type="text" value="Walk-in Customer" />
-        </div>
-        <div>
-          <label class="text-muted" style="font-size:12px;display:block;margin-bottom:4px;">Channel</label>
-          <select id="saleChan" class="select">
-            <option value="Offline">Offline (Kiosk)</option>
-            <option value="Online">Online (Live)</option>
-          </select>
-        </div>
-      </div>
-
-      <div style="display:flex;flex-direction:column;gap:8px;">
-        <div style="display:flex;justify-content:space-between;font-size:12px;">
-          <span class="text-muted">Items (${state.cart.length})</span>
-          <button onclick="addCartRow()" style="background:none;border:none;color:var(--gold);font-weight:600;cursor:pointer;font-size:12px;">+ Add item (Bundle)</button>
-        </div>
-        ${state.cart.map((c, idx) => {
-          const p = state.products.find(x => x.sku === c.sku) || state.products[0];
+      <div class="card">
+        <div class="card-header"><h2 class="card-title">Expense Breakdown</h2></div>
+        ${Object.keys(expMap).length === 0 ? '<div class="text-muted">No expenses in selected branch.</div>' : Object.entries(expMap).map(([cat, amt]) => {
+          const pct = totalExpenses > 0 ? Math.round((amt / totalExpenses) * 100) : 0;
           return `
-            <div style="background:var(--bg-obsidian);border:1px solid var(--border);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:center;">
-              <img src="${p.image || FALLBACK_IMG}" alt="${p.name}" class="prod-thumb-sm" />
-              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <select onchange="state.cart[${idx}].sku=this.value; render()" class="select" style="padding:6px 8px;">
-                    ${state.products.map(pr => `<option value="${pr.sku}" ${pr.sku===c.sku?'selected':''}>${pr.sku} • ${pr.name} (${pr.stock} left)</option>`).join('')}
-                  </select>
-                  ${state.cart.length > 1 ? `<button onclick="state.cart.splice(${idx},1); render()" style="background:none;border:none;color:var(--red);cursor:pointer;">✕</button>` : ''}
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
-                  <span class="text-muted">Sell: <strong style="color:var(--snow)">${fmtAED(p.sell)}</strong> ${state.staffPermissions.showProfit ? '• Cost: ' + fmtAED(p.cost) : ''}</span>
-                  <div style="display:flex;align-items:center;gap:8px;">
-                    <button onclick="state.cart[${idx}].qty=Math.max(1,state.cart[${idx}].qty-1); render()" style="width:26px;height:26px;border-radius:6px;border:none;background:var(--bg-onyx);color:var(--snow);cursor:pointer;">-</button>
-                    <strong class="tabular">${c.qty}</strong>
-                    <button onclick="state.cart[${idx}].qty++; render()" style="width:26px;height:26px;border-radius:6px;border:none;background:var(--bg-onyx);color:var(--snow);cursor:pointer;">+</button>
-                  </div>
-                </div>
+            <div style="margin-bottom:10px;">
+              <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+                <span>${cat}</span><strong class="tabular">${fmt(amt)} (${pct}%)</strong>
+              </div>
+              <div style="height:8px;border-radius:999px;background:var(--bg-elevated);overflow:hidden;">
+                <div style="width:${pct}%;height:100%;background:var(--red);"></div>
               </div>
             </div>
           `;
         }).join('')}
       </div>
-
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        <div>
-          <label class="text-muted" style="font-size:12px;display:block;margin-bottom:4px;">Payment Method</label>
-          <select id="saleMethod" class="select">
-            <option>Cash</option>
-            <option>Card</option>
-            <option>Bank Transfer</option>
-            <option>COD</option>
-          </select>
-        </div>
-        <div>
-          <label class="text-muted" style="font-size:12px;display:block;margin-bottom:4px;">Payment Status</label>
-          <select id="saleStatus" class="select">
-            <option value="Paid">Paid</option>
-            <option value="Unpaid">Unpaid (Udhaar / COD)</option>
-          </select>
-        </div>
-      </div>
-
-      ${state.staffPermissions.showProfit ? `
-        <div style="display:flex;justify-content:space-between;padding-top:10px;border-top:1px solid var(--border);font-size:12px;">
-          <span class="text-muted">Estimated Profit</span>
-          <strong class="text-green tabular">+ ${fmtAED(cartSubtotal - cartCost)}</strong>
-        </div>
-      ` : ''}
-
-      <button onclick="submitSale()" class="btn-primary">Complete Sale • ${fmtAED(cartSubtotal)}</button>
     </div>
   `;
 }
 
-function renderSales() {
-  const q = state.salesSearch.toLowerCase();
-  const filtered = state.transactions.filter(tx => {
-    if (state.activeChannelFilter !== 'All' && tx.channel !== state.activeChannelFilter && tx.channel !== 'Both') return false;
-    if (state.salesFilter === 'Paid' && (tx.type !== 'sale' || tx.status !== 'Paid')) return false;
-    if (state.salesFilter === 'Unpaid' && (tx.type !== 'sale' || tx.status !== 'Unpaid')) return false;
-    if (state.salesFilter === 'Online' && tx.channel !== 'Online') return false;
-    if (state.salesFilter === 'Offline' && tx.channel !== 'Offline') return false;
-    if (q && !JSON.stringify(tx).toLowerCase().includes(q)) return false;
+// --- 5. Product & SKU Management ---
+function renderProducts() {
+  const q = uiState.prodSearch.toLowerCase();
+  const list = erp.products.filter(p => {
+    const qty = getProductStock(p);
+    if (uiState.prodCat !== 'ALL' && p.category !== uiState.prodCat) return false;
+    if (uiState.prodStatus === 'Low' && !(qty > 0 && qty <= p.minStock)) return false;
+    if (uiState.prodStatus === 'Out' && qty > 0) return false;
+    if (q && !(p.name + p.sku + p.brand + (p.barcode || '')).toLowerCase().includes(q)) return false;
     return true;
   });
 
-  const filters = ['All', 'Paid', 'Unpaid', 'Online', 'Offline'];
-  return `
-    <div style="display:flex;flex-direction:column;gap:10px;">
-      <input class="input" type="text" value="${state.salesSearch}" oninput="state.salesSearch=this.value; render()" placeholder="Search invoice, customer, SKU..." />
-      <div class="chip-row">
-        ${filters.map(f => `<button onclick="state.salesFilter='${f}'; render()" class="chip ${state.salesFilter===f?'active':''}">${f === 'Unpaid' ? 'Unpaid / COD' : f}</button>`).join('')}
-      </div>
-    </div>
-
-    <div style="display:flex;flex-direction:column;gap:10px;">
-      ${filtered.map(tx => {
-        if (tx.type === 'expense') {
-          return `
-            <div class="card border-l-red" style="display:flex;justify-content:space-between;align-items:center;">
-              <div>
-                <div style="font-weight:600;font-size:13px;">${tx.category}</div>
-                <div class="text-muted" style="font-size:12px;">${tx.description} • ${tx.channel}</div>
-              </div>
-              <div style="text-align:right;">
-                <div class="font-display text-red tabular" style="font-weight:700;">- ${fmtAED(tx.amount)}</div>
-                <div class="text-muted" style="font-size:11px;">${tx.date}</div>
-              </div>
-            </div>
-          `;
-        }
-        const { total, profit } = calcSaleTotals(tx);
-        const isBundle = tx.items.length > 1;
-        const title = isBundle ? `Bundle • ${tx.items.length} items` : tx.items[0].name;
-        const thumb = getProductImg(tx.items[0].sku);
-        return `
-          <div class="card" onclick="openInvoice('${tx.id}')" style="cursor:pointer;display:flex;flex-direction:column;gap:8px;">
-            <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;">
-              <div style="display:flex;gap:10px;align-items:center;min-width:0;">
-                <img src="${thumb}" alt="${title}" class="prod-thumb-sm" />
-                <div style="min-width:0;">
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                    <span class="badge badge-gold">${tx.id}</span>
-                    <span class="badge">${tx.channel}</span>
-                    ${tx.status === 'Unpaid' ? '<span class="badge badge-red">Unpaid</span>' : ''}
-                  </div>
-                  <div style="font-weight:600;font-size:14px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</div>
-                  <div class="text-muted" style="font-size:12px;">${tx.customer} • ${tx.date} ${tx.time}</div>
-                </div>
-              </div>
-              <div style="text-align:right;flex-shrink:0;">
-                <div class="font-display tabular" style="font-weight:700;font-size:15px;">${fmtAED(total)}</div>
-                ${state.staffPermissions.showProfit ? `<div class="text-green tabular" style="font-size:12px;">+ ${fmtAED(profit)}</div>` : ''}
-              </div>
-            </div>
-            ${isBundle ? `
-              <div style="padding-top:8px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:4px;">
-                ${tx.items.map(i => `<div style="display:flex;justify-content:space-between;font-size:12px;" class="text-muted"><span>${i.qty}× ${i.name}</span><span class="tabular">${fmtAED(i.sell * i.qty)}</span></div>`).join('')}
-              </div>
-            ` : ''}
-          </div>
-        `;
-      }).join('')}
-    </div>
-  `;
-}
-
-function renderStock() {
-  const totalVal = state.products.reduce((s, p) => s + Math.max(0, p.stock) * p.cost, 0);
-  const totalUnits = state.products.reduce((s, p) => s + Math.max(0, p.stock), 0);
-  const counts = {
-    All: state.products.length,
-    'In Stock': state.products.filter(p => getStockStatus(p) === 'In Stock').length,
-    'Low Stock': state.products.filter(p => getStockStatus(p) === 'Low Stock').length,
-    'Out of Stock': state.products.filter(p => getStockStatus(p) === 'Out of Stock').length
-  };
-  const q = state.stockSearch.toLowerCase();
-  const filtered = state.products.filter(p => {
-    if (state.stockFilter !== 'All' && getStockStatus(p) !== state.stockFilter) return false;
-    if (state.stockCategory !== 'All' && p.category !== state.stockCategory) return false;
-    if (q && !(p.name + p.sku + p.brand).toLowerCase().includes(q)) return false;
-    return true;
-  });
+  const canSeeProfit = roleMeta().canSeeProfit;
 
   return `
-    <div class="card" style="display:flex;justify-content:space-between;align-items:center;border-color:rgba(230,161,34,0.35);">
-      <div>
-        <div class="text-muted" style="font-size:12px;">Total Inventory Value</div>
-        <div class="font-display tabular" style="font-size:24px;font-weight:700;margin-top:2px;">${state.staffPermissions.showProfit ? fmtAED(totalVal) : 'Hidden'}</div>
-        <div class="text-gold" style="font-size:12px;margin-top:2px;">${totalUnits} units across ${state.products.length} SKUs</div>
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Product &amp; SKU Catalog</h2>
+          <div class="text-muted">Detailed valuation, stock history, barcode/QR &amp; printable product sheets</div>
+        </div>
+        <button class="btn-primary" onclick="openProductModal(null)">+ Add Product</button>
       </div>
-      ${state.staffPermissions.editStock ? `<button onclick="openModal('addProductModal')" class="btn-secondary">+ New SKU</button>` : ''}
-    </div>
 
-    <div style="display:flex;flex-direction:column;gap:10px;">
-      <div style="display:flex;gap:8px;">
-        <input class="input" type="text" value="${state.stockSearch}" oninput="state.stockSearch=this.value; render()" placeholder="Search SKU or product..." style="flex:1;" />
-        <select onchange="state.stockCategory=this.value; render()" class="select" style="width:auto;">
-          <option value="All">All Categories</option>
-          <option ${state.stockCategory==='Watches'?'selected':''}>Watches</option>
-          <option ${state.stockCategory==='Sunglasses & Optical'?'selected':''}>Sunglasses &amp; Optical</option>
-          <option ${state.stockCategory==='Perfumes'?'selected':''}>Perfumes</option>
-          <option ${state.stockCategory==='Jewelry'?'selected':''}>Jewelry</option>
-          <option ${state.stockCategory==='Accessories'?'selected':''}>Accessories</option>
+      <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:14px;">
+        <input class="input" placeholder="Search SKU, barcode, name, brand..." value="${uiState.prodSearch}" oninput="uiState.prodSearch=this.value; renderApp(false)" />
+        <select class="select" onchange="uiState.prodCat=this.value; renderApp(false)">
+          <option value="ALL">All Categories</option>
+          ${['Watches', 'Sunglasses & Optical', 'Perfumes', 'Jewelry', 'Accessories'].map(c => `<option ${uiState.prodCat===c?'selected':''}>${c}</option>`).join('')}
+        </select>
+        <select class="select" onchange="uiState.prodStatus=this.value; renderApp(false)">
+          <option value="ALL" ${uiState.prodStatus==='ALL'?'selected':''}>All Stock Status</option>
+          <option value="Low" ${uiState.prodStatus==='Low'?'selected':''}>Low Stock</option>
+          <option value="Out" ${uiState.prodStatus==='Out'?'selected':''}>Out of Stock</option>
         </select>
       </div>
-      <div class="chip-row">
-        ${Object.keys(counts).map(k => `<button onclick="state.stockFilter='${k}'; render()" class="chip ${state.stockFilter===k?'active':''}">${k} (${counts[k]})</button>`).join('')}
-      </div>
-    </div>
 
-    <div style="display:flex;flex-direction:column;gap:10px;">
-      ${filtered.map(p => {
-        const st = getStockStatus(p);
-        const cls = st === 'In Stock' ? 'border-l-green' : (st === 'Low Stock' ? 'border-l-amber' : 'border-l-red');
-        const col = st === 'In Stock' ? 'text-green' : (st === 'Low Stock' ? 'text-amber' : 'text-red');
-        return `
-          <div class="card ${cls}" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-            <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-              <img src="${p.image || FALLBACK_IMG}" alt="${p.name}" class="prod-thumb" />
-              <div style="min-width:0;">
-                <div style="display:flex;gap:6px;align-items:center;">
-                  <span class="badge badge-gold">${p.sku}</span>
-                  <span class="badge">${p.variant}</span>
-                </div>
-                <div style="font-weight:600;font-size:14px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</div>
-                <div class="text-muted tabular" style="font-size:12px;">
-                  ${state.staffPermissions.showProfit ? 'Cost ' + fmtAED(p.cost) + ' • ' : ''}Sell <strong style="color:var(--snow)">${fmtAED(p.sell)}</strong>
-                </div>
-              </div>
-            </div>
-            <div style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
-              <div class="font-display tabular ${col}" style="font-size:20px;font-weight:700;line-height:1;">${p.stock}</div>
-              ${state.staffPermissions.editStock ? `
-                <div style="display:flex;gap:4px;">
-                  <button onclick="openEditProduct('${p.sku}')" class="btn-secondary" style="padding:3px 7px;font-size:11px;color:var(--snow);border-color:var(--border);">Edit</button>
-                  <button onclick="restockProduct('${p.sku}')" class="btn-secondary" style="padding:3px 7px;font-size:11px;">+5</button>
-                </div>
-              ` : '<span class="text-muted" style="font-size:11px;">in stock</span>'}
-            </div>
-          </div>
-        `;
-      }).join('')}
+      <div class="table-wrap">
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>SKU / Barcode</th>
+              <th>Category</th>
+              ${canSeeProfit ? '<th>Cost</th>' : ''}
+              <th>Sell / Wholesale</th>
+              <th>Stock</th>
+              <th>Stock Cost / Pot. Value</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map(p => {
+              const qty = getProductStock(p);
+              const stockCost = qty * p.purchasePrice;
+              const potVal = qty * p.sellingPrice;
+              return `
+                <tr>
+                  <td>
+                    <div style="display:flex;align-items:center;gap:10px;">
+                      <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="thumb-sm" />
+                      <div>
+                        <div style="font-weight:600;">${p.name}</div>
+                        <div class="text-muted">${p.brand}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="tabular"><span class="badge badge-gold">${p.sku}</span><div class="text-muted">${p.barcode || '-'}</div></td>
+                  <td>${p.category}</td>
+                  ${canSeeProfit ? `<td class="tabular">${fmt(p.purchasePrice)}</td>` : ''}
+                  <td class="tabular"><strong>${fmt(p.sellingPrice)}</strong><div class="text-muted">W: ${fmt(p.wholesalePrice)}</div></td>
+                  <td class="tabular"><strong>${qty}</strong> Units<div class="text-muted">${getStockBadge(qty, p.minStock)}</div></td>
+                  <td class="tabular">${canSeeProfit ? fmt(stockCost) : '-'}<div class="text-green">Pot: ${fmt(potVal)}</div></td>
+                  <td><span class="badge ${p.status==='Active'?'badge-green':'badge-red'}">${p.status}</span></td>
+                  <td>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button class="btn-outline" onclick="openProductDetail('${p.sku}')">Details / Print</button>
+                      <button class="btn-outline" onclick="openProductModal('${p.sku}')">Edit</button>
+                      <button class="btn-outline" onclick="openStockAdjustModal('${p.sku}')">Adjust</button>
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
     </div>
   `;
 }
 
-// --- Image Upload & Compression ---
-function handleImageFile(input) {
+function openProductDetail(sku) {
+  const p = erp.products.find(x => x.sku === sku);
+  if (!p) return;
+  const qty = getProductStock(p);
+  const stockCost = qty * p.purchasePrice;
+  const potVal = qty * p.sellingPrice;
+  const estProfit = potVal - stockCost;
+  const sup = erp.suppliers.find(s => s.id === p.supplierId);
+  const history = erp.stockHistory.filter(h => h.sku === sku);
+
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;" class="no-print">
+      <strong class="font-display" style="font-size:16px;">Printable Product Sheet</strong>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-primary" onclick="window.print()">Print Sheet</button>
+        <button class="btn-outline" onclick="closeModal()">Close</button>
+      </div>
+    </div>
+    <div style="display:flex;gap:16px;align-items:center;border-bottom:1px solid var(--border);padding-bottom:14px;">
+      <img src="${p.image || window.FALLBACK_IMG}" class="thumb-lg" alt="${p.name}" />
+      <div style="flex:1;">
+        <div class="badge badge-gold">${erp.settings.businessName} • ${p.sku}</div>
+        <h3 class="font-display" style="margin:6px 0 2px;">${p.name}</h3>
+        <div class="text-muted">${p.brand} • ${p.category} • Supplier: ${sup ? sup.name : '-'}</div>
+        <div style="margin-top:6px;">${generateBarcodeSVG(p.barcode || p.sku)}</div>
+      </div>
+    </div>
+    <p style="margin:0;font-size:13px;">${p.description}</p>
+    <div class="kpi-grid-4" style="grid-template-columns:repeat(3,1fr);">
+      <div class="card"><div class="kpi-label">Cost Price</div><div class="font-display tabular" style="font-weight:700;">${fmt(p.purchasePrice)}</div></div>
+      <div class="card"><div class="kpi-label">Selling Price</div><div class="font-display tabular" style="font-weight:700;">${fmt(p.sellingPrice)}</div></div>
+      <div class="card"><div class="kpi-label">Available Stock</div><div class="font-display tabular" style="font-weight:700;">${qty} Units</div></div>
+      <div class="card"><div class="kpi-label">Total Stock Cost</div><div class="font-display tabular" style="font-weight:700;">${fmt(stockCost)}</div></div>
+      <div class="card"><div class="kpi-label">Potential Sales</div><div class="font-display tabular" style="font-weight:700;">${fmt(potVal)}</div></div>
+      <div class="card"><div class="kpi-label">Est. Gross Profit</div><div class="font-display tabular text-green" style="font-weight:700;">${fmt(estProfit)}</div></div>
+    </div>
+    <div>
+      <strong style="font-size:13px;">Stock History (${history.length})</strong>
+      <div class="table-wrap" style="margin-top:6px;">
+        <table class="erp-table">
+          <thead><tr><th>Date</th><th>Before</th><th>Change</th><th>After</th><th>Reason</th><th>User</th></tr></thead>
+          <tbody>
+            ${history.length ? history.map(h => `<tr><td>${h.date}</td><td>${h.beforeQty}</td><td class="${h.changeQty>=0?'text-green':'text-red'}">${h.changeQty>0?'+'+h.changeQty:h.changeQty}</td><td>${h.afterQty}</td><td>${h.reason}</td><td>${h.user}</td></tr>`).join('') : '<tr><td colspan="6" class="text-muted">No stock movements logged yet.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `);
+}
+
+function handleImgUpload(input) {
   const file = input.files && input.files[0];
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = (e) => {
+  const r = new FileReader();
+  r.onload = e => {
     const img = new Image();
     img.onload = () => {
-      const size = 240;
-      const canvas = document.createElement('canvas');
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext('2d');
-      const minSide = Math.min(img.width, img.height);
-      const sx = (img.width - minSide) / 2;
-      const sy = (img.height - minSide) / 2;
-      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-      pendingProductImage = canvas.toDataURL('image/jpeg', 0.82);
-      const prev = document.getElementById('prodImgPreview');
-      const urlInput = document.getElementById('prodImgUrl');
-      if (prev) prev.src = pendingProductImage;
-      if (urlInput) urlInput.value = '';
-      showToast('Picture attached');
+      const c = document.createElement('canvas');
+      c.width = 240; c.height = 240;
+      const ctx = c.getContext('2d');
+      const m = Math.min(img.width, img.height);
+      ctx.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, 240, 240);
+      pendingImg = c.toDataURL('image/jpeg', 0.82);
+      const prev = document.getElementById('mProdImgPrev');
+      if (prev) prev.src = pendingImg;
     };
     img.src = e.target.result;
   };
-  reader.readAsDataURL(file);
+  r.readAsDataURL(file);
 }
 
-function previewUrlImage(val) {
-  pendingProductImage = val.trim();
-  const prev = document.getElementById('prodImgPreview');
-  if (prev) prev.src = pendingProductImage || FALLBACK_IMG;
-}
-
-// --- Actions ---
-function addCartRow() {
-  const next = state.products.find(p => !state.cart.some(c => c.sku === p.sku)) || state.products[0];
-  state.cart.push({ sku: next.sku, qty: 1 });
-  render(false);
-}
-
-function quickScanBarcode() {
-  state.cart = [{ sku: 'SKU-001', qty: 1 }];
-  showToast('Scanned SKU-001: Classic Chronograph Watch');
-  render(false);
-}
-
-function submitSale() {
-  const cust = document.getElementById('saleCust').value.trim() || 'Walk-in Customer';
-  const chan = document.getElementById('saleChan').value;
-  const method = document.getElementById('saleMethod').value;
-  const status = document.getElementById('saleStatus').value;
-
-  const items = state.cart.map(c => {
-    const p = state.products.find(x => x.sku === c.sku);
-    p.stock = Math.max(0, p.stock - c.qty);
-    return { sku: p.sku, name: p.name, qty: c.qty, sell: p.sell, cost: p.cost };
-  });
-  const newId = 'INV-' + (2013 + state.transactions.length);
-  state.transactions.unshift({
-    id: newId, type: 'sale', date: '2026-12-11', time: new Date().toTimeString().slice(0, 5),
-    customer: cust, channel: chan, method, status, items, discount: 0
-  });
-  state.cart = [{ sku: 'SKU-001', qty: 1 }];
-  showToast(`Sale ${newId} recorded & stock updated`);
-  switchTab('sales');
-}
-
-function submitExpense() {
-  const cat = document.getElementById('expCat').value;
-  const desc = document.getElementById('expDesc').value.trim() || cat;
-  const amt = parseFloat(document.getElementById('expAmt').value) || 0;
-  const chan = document.getElementById('expChan').value;
-  if (amt <= 0) { showToast('Enter a valid AED amount'); return; }
-  state.transactions.unshift({
-    id: 'EXP-' + (105 + state.transactions.length), type: 'expense',
-    date: '2026-12-11', time: new Date().toTimeString().slice(0, 5), category: cat, description: desc, amount: amt, channel: chan, method: 'Cash'
-  });
-  showToast(`Expense (${fmtAED(amt)}) logged`);
-  switchTab('sales');
-}
-
-function restockProduct(sku) {
-  const p = state.products.find(x => x.sku === sku);
-  if (p) { p.stock += 5; showToast(`Restocked +5 units of ${p.sku}`); render(); }
-}
-
-function markPaid(id) {
-  const tx = state.transactions.find(t => t.id === id);
-  if (tx) { tx.status = 'Paid'; closeModal(); showToast(`${id} marked as Paid`); render(); }
-}
-
-function exportCSV() {
-  const rows = [['ID', 'Type', 'Date', 'Customer/Category', 'Channel', 'Status', 'Total (AED)']];
-  state.transactions.forEach(tx => {
-    if (tx.type === 'sale') {
-      const { total } = calcSaleTotals(tx);
-      rows.push([tx.id, 'Sale', tx.date, tx.customer, tx.channel, tx.status, total]);
-    } else {
-      rows.push([tx.id, 'Expense', tx.date, tx.category, tx.channel, 'Paid', -tx.amount]);
-    }
-  });
-  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = '24BuySeven_Report.csv';
-  a.click();
-  closeModal();
-  showToast('Downloaded 24BuySeven_Report.csv');
-}
-
-// --- Modals ---
-function productFormHTML(p = null) {
-  const isEdit = !!p;
-  pendingProductImage = p ? (p.image || '') : '';
-  return `
+function openProductModal(sku) {
+  const p = sku ? erp.products.find(x => x.sku === sku) : null;
+  pendingImg = p ? (p.image || '') : '';
+  openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
-      <strong class="font-display" style="font-size:16px;">${isEdit ? 'Edit ' + p.sku : 'Add New Product SKU'}</strong>
-      <button onclick="closeModal()" style="background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;">✕</button>
+      <strong class="font-display" style="font-size:16px;">${p ? 'Edit ' + p.sku : 'Add New Product'}</strong>
+      <button class="btn-outline" onclick="closeModal()">✕</button>
     </div>
-
-    <div class="img-picker-row">
-      <img id="prodImgPreview" src="${pendingProductImage || FALLBACK_IMG}" alt="Preview" class="img-preview" />
-      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
-        <label class="btn-secondary" style="display:inline-block;text-align:center;cursor:pointer;">
-          📷 Choose / Take Picture
-          <input type="file" accept="image/*" capture="environment" onchange="handleImageFile(this)" style="display:none;" />
-        </label>
-        <input id="prodImgUrl" class="input" style="padding:6px 8px;font-size:11px;" placeholder="Or paste Image URL..." value="${pendingProductImage.startsWith('data:') ? '' : pendingProductImage}" oninput="previewUrlImage(this.value)" />
+    <div style="display:flex;gap:12px;align-items:center;">
+      <img id="mProdImgPrev" src="${pendingImg || window.FALLBACK_IMG}" class="thumb-lg" />
+      <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+        <label class="btn-outline" style="text-align:center;cursor:pointer;">📷 Upload / Camera<input type="file" accept="image/*" capture="environment" onchange="handleImgUpload(this)" style="display:none;"></label>
+        <input id="mProdImgUrl" class="input" placeholder="Or paste image URL..." value="${pendingImg.startsWith('data:')?'':pendingImg}" oninput="pendingImg=this.value;document.getElementById('mProdImgPrev').src=pendingImg||window.FALLBACK_IMG" />
       </div>
     </div>
-
-    <input id="newProdName" class="input" placeholder="Product Name" value="${p ? p.name : ''}" />
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-      <select id="newProdCat" class="select">
-        ${['Watches', 'Sunglasses & Optical', 'Perfumes', 'Jewelry', 'Accessories'].map(c => `<option ${p && p.category===c?'selected':''}>${c}</option>`).join('')}
+    <div class="grid-2">
+      <input id="mProdName" class="input" placeholder="Product Name" value="${p?p.name:''}" />
+      <input id="mProdBrand" class="input" placeholder="Brand Name" value="${p?p.brand:''}" />
+      <input id="mProdBarcode" class="input" placeholder="Barcode (EAN/UPC)" value="${p?(p.barcode||''):''}" />
+      <select id="mProdCat" class="select">
+        ${['Watches', 'Sunglasses & Optical', 'Perfumes', 'Jewelry', 'Accessories'].map(c => `<option ${p&&p.category===c?'selected':''}>${c}</option>`).join('')}
       </select>
-      <input id="newProdVar" class="input" placeholder="Variant (e.g. 42mm)" value="${p ? p.variant : ''}" />
+      <input id="mProdCost" class="input" type="number" placeholder="Purchase Cost (AED)" value="${p?p.purchasePrice:''}" />
+      <input id="mProdSell" class="input" type="number" placeholder="Selling Price (AED)" value="${p?p.sellingPrice:''}" />
+      <input id="mProdWhole" class="input" type="number" placeholder="Wholesale Price (AED)" value="${p?p.wholesalePrice:''}" />
+      <select id="mProdSup" class="select">
+        ${erp.suppliers.map(s => `<option value="${s.id}" ${p&&p.supplierId===s.id?'selected':''}>${s.name}</option>`).join('')}
+      </select>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
-      <div>
-        <label class="text-muted" style="font-size:11px;display:block;margin-bottom:2px;">Cost (AED)</label>
-        <input id="newProdCost" class="input tabular" type="number" placeholder="45" value="${p ? p.cost : ''}" />
-      </div>
-      <div>
-        <label class="text-muted" style="font-size:11px;display:block;margin-bottom:2px;">Sell (AED)</label>
-        <input id="newProdSell" class="input tabular" type="number" placeholder="95" value="${p ? p.sell : ''}" />
-      </div>
-      <div>
-        <label class="text-muted" style="font-size:11px;display:block;margin-bottom:2px;">Stock Qty</label>
-        <input id="newProdQty" class="input tabular" type="number" placeholder="10" value="${p ? p.stock : ''}" />
-      </div>
-    </div>
-    <div style="display:flex;gap:8px;">
-      ${isEdit ? `<button onclick="deleteProduct('${p.sku}')" style="padding:12px 14px;border-radius:12px;border:none;background:rgba(239,68,68,0.18);color:var(--red);font-weight:700;cursor:pointer;">Delete</button>` : ''}
-      <button onclick="${isEdit ? `saveProductEdit('${p.sku}')` : 'createProduct()'}" class="btn-primary" style="flex:1;">${isEdit ? 'Save Changes' : 'Save Product'}</button>
-    </div>
-  `;
+    <textarea id="mProdDesc" class="textarea" rows="2" placeholder="Product description...">${p?p.description:''}</textarea>
+    <button class="btn-primary w-full" onclick="saveProduct('${p?p.sku:''}')">${p ? 'Update Product' : 'Create Product'}</button>
+  `);
 }
 
-function openEditProduct(sku) {
-  const p = state.products.find(x => x.sku === sku);
-  if (!p) return;
-  document.getElementById('modalBackdrop').classList.remove('hidden');
-  document.getElementById('modalBody').innerHTML = productFormHTML(p);
-}
-
-function saveProductEdit(sku) {
-  const p = state.products.find(x => x.sku === sku);
-  if (!p) return;
-  const name = document.getElementById('newProdName').value.trim();
-  const sell = parseFloat(document.getElementById('newProdSell').value) || 0;
-  if (!name || sell <= 0) { showToast('Enter product name and selling price'); return; }
-  p.name = name;
-  p.category = document.getElementById('newProdCat').value;
-  p.variant = document.getElementById('newProdVar').value.trim() || 'Standard';
-  p.cost = parseFloat(document.getElementById('newProdCost').value) || 0;
-  p.sell = sell;
-  p.stock = parseInt(document.getElementById('newProdQty').value, 10) || 0;
-  p.image = pendingProductImage || FALLBACK_IMG;
-  closeModal();
-  showToast(`Updated ${sku}`);
-  render();
-}
-
-function deleteProduct(sku) {
-  if (state.products.length <= 1) { showToast('Keep at least 1 product'); return; }
-  state.products = state.products.filter(x => x.sku !== sku);
-  state.cart = state.cart.filter(c => c.sku !== sku);
-  if (state.cart.length === 0) state.cart = [{ sku: state.products[0].sku, qty: 1 }];
-  closeModal();
-  showToast(`Removed ${sku}`);
-  render();
-}
-
-function openModal(type) {
-  document.getElementById('modalBackdrop').classList.remove('hidden');
-  const body = document.getElementById('modalBody');
-
-  if (type === 'staffModal') {
-    body.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong class="font-display" style="font-size:16px;">Store &amp; Staff Controls</strong>
-        <button onclick="closeModal()" style="background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;">✕</button>
-      </div>
-      <div>
-        <div class="text-muted" style="font-size:12px;margin-bottom:6px;">Active Sales Channel</div>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
-          ${['All', 'Online', 'Offline'].map(ch => `
-            <button onclick="state.activeChannelFilter='${ch}'; closeModal(); render()" style="padding:8px;border-radius:10px;border:none;font-size:12px;font-weight:600;cursor:pointer;${state.activeChannelFilter===ch?'background:var(--gold);color:#181D23;':'background:var(--bg-obsidian);color:var(--muted);'}">${ch}</button>
-          `).join('')}
-        </div>
-      </div>
-      <div style="background:var(--bg-obsidian);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;">
-        <div class="text-gold" style="font-size:12px;font-weight:600;">Staff Access Controls</div>
-        <label style="display:flex;justify-content:space-between;font-size:13px;">
-          <span>Allow Staff to Edit Stock</span>
-          <input type="checkbox" ${state.staffPermissions.editStock?'checked':''} onchange="state.staffPermissions.editStock=this.checked; render()" />
-        </label>
-        <label style="display:flex;justify-content:space-between;font-size:13px;">
-          <span>Show Cost Price &amp; Profit</span>
-          <input type="checkbox" ${state.staffPermissions.showProfit?'checked':''} onchange="state.staffPermissions.showProfit=this.checked; render()" />
-        </label>
-      </div>
-      <div style="background:var(--bg-obsidian);border-radius:12px;padding:12px;font-size:12px;" class="text-muted">
-        <div style="color:var(--snow);font-weight:600;margin-bottom:4px;">Firebase Project: buy-seven (802573487258)</div>
-        <div>Offline-first local persistence active. Add your Firebase Web SDK keys in <code>firebase-sync.js</code> for live multi-device Firestore sync.</div>
-      </div>
-    `;
-  } else if (type === 'exportModal') {
-    body.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong class="font-display" style="font-size:16px;">Export Business Reports</strong>
-        <button onclick="closeModal()" style="background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;">✕</button>
-      </div>
-      <button onclick="closeModal(); window.print()" class="btn-primary">Print / Save as PDF</button>
-      <button onclick="exportCSV()" class="btn-secondary" style="width:100%;padding:12px;">Download CSV / Excel</button>
-    `;
-  } else if (type === 'addProductModal') {
-    body.innerHTML = productFormHTML(null);
+function saveProduct(existingSku) {
+  const name = document.getElementById('mProdName').value.trim();
+  const sellingPrice = parseFloat(document.getElementById('mProdSell').value) || 0;
+  if (!name || sellingPrice <= 0) { showToast('Name and selling price required'); return; }
+  const data = {
+    name,
+    brand: document.getElementById('mProdBrand').value.trim() || '247 Studio',
+    barcode: document.getElementById('mProdBarcode').value.trim(),
+    category: document.getElementById('mProdCat').value,
+    purchasePrice: parseFloat(document.getElementById('mProdCost').value) || 0,
+    sellingPrice,
+    wholesalePrice: parseFloat(document.getElementById('mProdWhole').value) || sellingPrice,
+    supplierId: document.getElementById('mProdSup').value,
+    description: document.getElementById('mProdDesc').value.trim(),
+    image: pendingImg || window.FALLBACK_IMG,
+    updatedAt: nowStr()
+  };
+  if (existingSku) {
+    const p = erp.products.find(x => x.sku === existingSku);
+    Object.assign(p, data);
+    logAudit(`Updated product ${existingSku} (${name})`);
+  } else {
+    const sku = 'SKU-' + String(erp.products.length + 1).padStart(3, '0');
+    const branchStock = {};
+    erp.branches.forEach(b => branchStock[b.id] = 0);
+    erp.products.unshift({ sku, ...data, minStock: 5, status: 'Active', branchStock, totalPurchased: 0, totalSold: 0, createdAt: nowStr() });
+    logAudit(`Added product ${sku} (${name})`);
   }
-}
-
-function createProduct() {
-  const name = document.getElementById('newProdName').value.trim();
-  const category = document.getElementById('newProdCat').value;
-  const variant = document.getElementById('newProdVar').value.trim() || 'Standard';
-  const cost = parseFloat(document.getElementById('newProdCost').value) || 0;
-  const sell = parseFloat(document.getElementById('newProdSell').value) || 0;
-  const stock = parseInt(document.getElementById('newProdQty').value, 10) || 0;
-  if (!name || sell <= 0) { showToast('Enter product name and selling price'); return; }
-  const sku = 'SKU-' + String(state.products.length + 1).padStart(3, '0');
-  state.products.unshift({
-    sku, name, category, brand: '247 Studio', cost, sell, stock, min: 4, variant,
-    image: pendingProductImage || FALLBACK_IMG
-  });
   closeModal();
-  showToast(`Added ${sku}: ${name}`);
-  render();
+  showToast('Product saved');
+  renderApp(true);
 }
 
-function openInvoice(id) {
-  const tx = state.transactions.find(t => t.id === id);
-  if (!tx) return;
-  const { total } = calcSaleTotals(tx);
-  document.getElementById('modalBackdrop').classList.remove('hidden');
-  document.getElementById('modalBody').innerHTML = `
-    <div style="display:flex;justify-content:space-between;padding-bottom:10px;border-bottom:1px solid var(--border);">
-      <div>
-        <div class="font-display" style="font-weight:700;font-size:16px;">24 <span class="text-gold">Buy</span> Seven</div>
-        <div class="text-muted" style="font-size:11px;">24buyseven.com • @24buyseven</div>
+function openStockAdjustModal(sku) {
+  const p = erp.products.find(x => x.sku === sku);
+  if (!p) return;
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display">Adjust Stock — ${p.sku}</strong>
+      <button class="btn-outline" onclick="closeModal()">✕</button>
+    </div>
+    <select id="adjBranch" class="select">
+      ${erp.branches.map(b => `<option value="${b.id}">${b.name} (Current: ${p.branchStock[b.id] || 0})</option>`).join('')}
+    </select>
+    <input id="adjQty" class="input" type="number" placeholder="Change (+/- qty, e.g. 10 or -2)" />
+    <select id="adjReason" class="select">
+      <option>Manual Stock Addition</option>
+      <option>Damaged / Lost Stock</option>
+      <option>Customer Return</option>
+      <option>Inventory Audit Adjustment</option>
+    </select>
+    <button class="btn-primary w-full" onclick="applyStockAdjust('${sku}')">Apply Stock Adjustment</button>
+  `);
+}
+
+function applyStockAdjust(sku) {
+  const p = erp.products.find(x => x.sku === sku);
+  const br = document.getElementById('adjBranch').value;
+  const delta = parseInt(document.getElementById('adjQty').value, 10) || 0;
+  const reason = document.getElementById('adjReason').value;
+  if (!delta) { showToast('Enter non-zero quantity'); return; }
+  const beforeQty = Number(p.branchStock[br] || 0);
+  const afterQty = Math.max(0, beforeQty + delta);
+  p.branchStock[br] = afterQty;
+  p.updatedAt = nowStr();
+  erp.stockHistory.unshift({
+    id: 'STK-' + String(erp.stockHistory.length + 101),
+    date: nowStr(), sku, branchId: br, beforeQty, changeQty: delta, afterQty, reason,
+    user: currentUser().name
+  });
+  logAudit(`Adjusted ${sku} (${delta > 0 ? '+' : ''}${delta}) at ${br}: ${reason}`);
+  closeModal();
+  showToast('Stock updated & logged');
+  renderApp(true);
+}
+
+// --- 6. Multi-Branch & Stock Transfers ---
+function renderBranches() {
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Shops &amp; Branches</h2>
+          <div class="text-muted">Per-branch inventory, cash balances, sales &amp; managers</div>
+        </div>
+        <button class="btn-primary" onclick="openNewBranchModal()">+ Add Branch</button>
       </div>
-      <div style="text-align:right;">
-        <div class="text-gold" style="font-weight:700;font-size:13px;">${tx.id}</div>
-        <div class="text-muted" style="font-size:11px;">${tx.date}</div>
+      <div class="kpi-grid-4">
+        ${erp.branches.map(b => {
+          const brSales = erp.sales.filter(s => s.branchId === b.id).reduce((sum, s) => sum + Number(s.totalAmount || 0), 0);
+          const brStock = erp.products.reduce((sum, p) => sum + Number(p.branchStock[b.id] || 0), 0);
+          return `
+            <div class="card" style="background:var(--bg-elevated);">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="badge badge-gold">${b.id}</span>
+                <span class="text-muted">${b.location}</span>
+              </div>
+              <h3 class="font-display" style="margin:8px 0 4px;">${b.name}</h3>
+              <div class="text-muted" style="margin-bottom:10px;">Mgr: ${b.manager} • ${b.phone}</div>
+              <div style="display:flex;justify-content:space-between;font-size:12px;"><span>Cash Balance:</span><strong class="text-green tabular">${fmt(b.cashBalance)}</strong></div>
+              <div style="display:flex;justify-content:space-between;font-size:12px;"><span>Branch Sales:</span><strong class="tabular">${fmt(brSales)}</strong></div>
+              <div style="display:flex;justify-content:space-between;font-size:12px;"><span>Stock Units:</span><strong class="tabular">${brStock}</strong></div>
+            </div>
+          `;
+        }).join('')}
       </div>
     </div>
-    <div style="font-size:12px;display:flex;flex-direction:column;gap:4px;">
-      <div style="display:flex;justify-content:space-between;"><span class="text-muted">Customer:</span><span>${tx.customer}</span></div>
-      <div style="display:flex;justify-content:space-between;"><span class="text-muted">Channel / Method:</span><span>${tx.channel} • ${tx.method}</span></div>
-      <div style="display:flex;justify-content:space-between;"><span class="text-muted">Status:</span><span class="${tx.status==='Paid'?'text-green':'text-red'}" style="font-weight:600;">${tx.status}</span></div>
-    </div>
-    <div style="background:var(--bg-obsidian);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;font-size:12px;">
-      ${tx.items.map(i => `<div style="display:flex;justify-content:space-between;"><span>${i.qty}× ${i.name}</span><strong class="tabular">${fmtAED(i.sell * i.qty)}</strong></div>`).join('')}
-      <div style="padding-top:8px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:14px;" class="font-display">
-        <strong>Total</strong>
-        <strong class="text-gold tabular">${fmtAED(total)}</strong>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Branch-to-Branch Stock Transfers</h2>
+          <div class="text-muted">Prevents double-counting: deducted on send, credited upon receipt confirmation</div>
+        </div>
+        <button class="btn-primary" onclick="openTransferModal()">+ New Transfer</button>
       </div>
-    </div>
-    <div style="display:flex;gap:8px;" class="no-print">
-      ${tx.status === 'Unpaid' ? `<button onclick="markPaid('${tx.id}')" style="flex:1;padding:10px;border-radius:10px;border:none;background:var(--green);color:#181D23;font-weight:700;cursor:pointer;">Mark Paid</button>` : ''}
-      <button onclick="window.print()" class="btn-primary" style="flex:1;">Print / PDF</button>
-      <button onclick="closeModal()" class="btn-secondary">Close</button>
+      <div class="table-wrap">
+        <table class="erp-table">
+          <thead><tr><th>ID</th><th>Date</th><th>From → To</th><th>Product</th><th>Qty</th><th>Sent By</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody>
+            ${erp.transfers.map(t => {
+              const fromB = erp.branches.find(b => b.id === t.fromBranchId)?.name || t.fromBranchId;
+              const toB = erp.branches.find(b => b.id === t.toBranchId)?.name || t.toBranchId;
+              return `
+                <tr>
+                  <td><span class="badge badge-gold">${t.id}</span></td>
+                  <td>${t.date}</td>
+                  <td>${fromB} → <strong>${toB}</strong></td>
+                  <td>${t.sku}</td>
+                  <td class="tabular"><strong>${t.qty}</strong></td>
+                  <td>${t.sentBy}</td>
+                  <td><span class="badge ${t.status==='Received'?'badge-green':'badge-amber'}">${t.status}</span></td>
+                  <td>${t.status === 'In Transit' ? `<button class="btn-primary" style="padding:5px 10px;font-size:11px;" onclick="confirmTransfer('${t.id}')">Confirm Receipt</button>` : `<span class="text-muted">By ${t.receivedBy}</span>`}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
     </div>
   `;
 }
 
+function openNewBranchModal() {
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Add Branch / Shop</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <input id="nbName" class="input" placeholder="Branch Name (e.g. Abu Dhabi Kiosk)" />
+    <input id="nbLoc" class="input" placeholder="Location / City" />
+    <input id="nbAddr" class="input" placeholder="Full Address" />
+    <input id="nbMgr" class="input" placeholder="Branch Manager Name" />
+    <input id="nbCash" class="input" type="number" placeholder="Opening Cash Balance (AED)" value="1000" />
+    <button class="btn-primary w-full" onclick="createBranch()">Create Branch</button>
+  `);
+}
+
+function createBranch() {
+  const name = document.getElementById('nbName').value.trim();
+  if (!name) return;
+  const id = 'BR-0' + (erp.branches.length + 1);
+  erp.branches.push({
+    id, name,
+    location: document.getElementById('nbLoc').value.trim() || 'UAE',
+    address: document.getElementById('nbAddr').value.trim() || '-',
+    manager: document.getElementById('nbMgr').value.trim() || 'Main Owner',
+    phone: erp.settings.phone,
+    cashBalance: parseFloat(document.getElementById('nbCash').value) || 0
+  });
+  erp.products.forEach(p => p.branchStock[id] = 0);
+  logAudit(`Created branch ${id}: ${name}`);
+  closeModal();
+  showToast(`Branch ${name} created`);
+  renderApp(true);
+}
+
+function openTransferModal() {
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">New Stock Transfer</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div class="grid-2">
+      <div><label class="text-muted">Sending Branch</label><select id="trFrom" class="select">${erp.branches.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}</select></div>
+      <div><label class="text-muted">Receiving Branch</label><select id="trTo" class="select">${erp.branches.map((b, i) => `<option value="${b.id}" ${i===1?'selected':''}>${b.name}</option>`).join('')}</select></div>
+    </div>
+    <select id="trSku" class="select">${erp.products.map(p => `<option value="${p.sku}">${p.sku} • ${p.name}</option>`).join('')}</select>
+    <input id="trQty" class="input" type="number" value="2" min="1" placeholder="Quantity" />
+    <button class="btn-primary w-full" onclick="createTransfer()">Send Transfer</button>
+  `);
+}
+
+function createTransfer() {
+  const fromB = document.getElementById('trFrom').value;
+  const toB = document.getElementById('trTo').value;
+  const sku = document.getElementById('trSku').value;
+  const qty = parseInt(document.getElementById('trQty').value, 10) || 0;
+  if (fromB === toB || qty <= 0) { showToast('Select two different branches and valid qty'); return; }
+  const p = erp.products.find(x => x.sku === sku);
+  const avail = Number(p.branchStock[fromB] || 0);
+  if (avail < qty) { showToast(`Insufficient stock at sending branch (${avail} available)`); return; }
+  // Deduct immediately from sending branch so it is not double-counted while in transit
+  p.branchStock[fromB] = avail - qty;
+  const id = 'TRF-' + (501 + erp.transfers.length);
+  erp.transfers.unshift({ id, date: nowStr(), fromBranchId: fromB, toBranchId: toB, sku, qty, sentBy: currentUser().name, status: 'In Transit', receivedBy: null });
+  erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku, branchId: fromB, beforeQty: avail, changeQty: -qty, afterQty: avail - qty, reason: `Transfer Out ${id}`, user: currentUser().name });
+  logAudit(`Sent transfer ${id}: ${qty}× ${sku} from ${fromB} to ${toB}`);
+  closeModal();
+  showToast(`Transfer ${id} dispatched`);
+  renderApp(true);
+}
+
+function confirmTransfer(id) {
+  const t = erp.transfers.find(x => x.id === id);
+  if (!t || t.status === 'Received') return;
+  const p = erp.products.find(x => x.sku === t.sku);
+  const beforeQty = Number(p.branchStock[t.toBranchId] || 0);
+  p.branchStock[t.toBranchId] = beforeQty + t.qty;
+  t.status = 'Received';
+  t.receivedBy = currentUser().name;
+  erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku: t.sku, branchId: t.toBranchId, beforeQty, changeQty: t.qty, afterQty: beforeQty + t.qty, reason: `Transfer In ${t.id}`, user: currentUser().name });
+  logAudit(`Confirmed receipt of ${t.id} at ${t.toBranchId}`);
+  showToast(`Transfer ${t.id} received into branch stock`);
+  renderApp(true);
+}
+
+// --- Modal Helpers ---
+function openModalHTML(html) {
+  document.getElementById('modalBackdrop').classList.remove('hidden');
+  document.getElementById('modalBody').innerHTML = html;
+}
 function closeModal() {
   document.getElementById('modalBackdrop').classList.add('hidden');
 }
 
-render(false);
+// Boot
+document.addEventListener('DOMContentLoaded', () => {
+  renderApp(false);
+});

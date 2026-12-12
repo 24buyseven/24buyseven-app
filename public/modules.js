@@ -1,0 +1,759 @@
+// 24BuySeven ERP — Sales, Purchases, Customers, Investors, Users, Settings & Role Portals
+
+// --- 7. Sales Management (Online & Offline) ---
+window.renderSalesModule = function() {
+  const brId = erp.selectedBranchId;
+  const q = uiState.salesSearch.toLowerCase();
+  const list = erp.sales.filter(s => {
+    if (brId !== 'ALL' && s.branchId !== brId) return false;
+    if (uiState.salesChannel !== 'ALL' && s.channel !== uiState.salesChannel) return false;
+    if (uiState.salesStatus !== 'ALL' && s.status !== uiState.salesStatus) return false;
+    if (q && !JSON.stringify(s).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const canSeeProfit = roleMeta().canSeeProfit;
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Sales &amp; Invoices (Online &amp; Offline)</h2>
+          <div class="text-muted">Auto-calculates profit, branch stock deduction &amp; customer receivables</div>
+        </div>
+        <button class="btn-primary" onclick="openNewSaleModal()">+ New Sale / Invoice</button>
+      </div>
+
+      <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:14px;">
+        <input class="input" placeholder="Search invoice #, customer, SKU..." value="${uiState.salesSearch}" oninput="uiState.salesSearch=this.value; renderApp(false)" />
+        <select class="select" onchange="uiState.salesChannel=this.value; renderApp(false)">
+          <option value="ALL">All Channels</option>
+          <option value="Online" ${uiState.salesChannel==='Online'?'selected':''}>Online (Live / Web)</option>
+          <option value="Offline" ${uiState.salesChannel==='Offline'?'selected':''}>Offline (Shop / Kiosk)</option>
+        </select>
+        <select class="select" onchange="uiState.salesStatus=this.value; renderApp(false)">
+          <option value="ALL">All Payment Status</option>
+          <option value="Paid" ${uiState.salesStatus==='Paid'?'selected':''}>Paid</option>
+          <option value="Partial" ${uiState.salesStatus==='Partial'?'selected':''}>Partial</option>
+          <option value="Unpaid" ${uiState.salesStatus==='Unpaid'?'selected':''}>Unpaid / COD</option>
+        </select>
+      </div>
+
+      <div class="table-wrap">
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th>Invoice #</th><th>Date</th><th>Customer</th><th>Branch / Channel</th>
+              <th>Items</th><th>Total</th><th>Paid / Due</th>
+              ${canSeeProfit ? '<th>Profit</th>' : ''}<th>Status</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map(s => {
+              const f = getSaleFinancials(s);
+              const br = erp.branches.find(b => b.id === s.branchId)?.name || s.branchId;
+              const badgeCls = s.status === 'Paid' ? 'badge-green' : (s.status === 'Partial' ? 'badge-amber' : 'badge-red');
+              return `
+                <tr>
+                  <td><span class="badge badge-gold">${s.id}</span></td>
+                  <td>${s.date}<div class="text-muted">${s.time}</div></td>
+                  <td><strong>${s.customerName}</strong><div class="text-muted">By ${s.salesperson}</div></td>
+                  <td>${br}<div class="text-muted">${s.channel} • ${s.method}</div></td>
+                  <td>${s.items.map(i => `${i.qty}× ${i.name}`).join('<br>')}</td>
+                  <td class="tabular"><strong>${fmt(f.total)}</strong></td>
+                  <td class="tabular">${fmt(f.paid)}<div class="${f.balance>0?'text-red':'text-muted'}">Due: ${fmt(f.balance)}</div></td>
+                  ${canSeeProfit ? `<td class="tabular text-green">+ ${fmt(f.profit)}</td>` : ''}
+                  <td><span class="badge ${badgeCls}">${s.status}</span></td>
+                  <td>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button class="btn-outline" onclick="openPrintableInvoice('${s.id}')">Invoice / PDF</button>
+                      ${f.balance > 0 ? `<button class="btn-primary" style="padding:5px 10px;font-size:11px;" onclick="collectSalePayment('${s.id}')">Collect</button>` : ''}
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+};
+
+let saleCart = [{ sku: 'SKU-001', qty: 1 }];
+function openNewSaleModal() {
+  saleCart = [{ sku: erp.products[0].sku, qty: 1 }];
+  const defaultBr = erp.selectedBranchId !== 'ALL' ? erp.selectedBranchId : erp.branches[0].id;
+  renderSaleModal(defaultBr);
+}
+
+function renderSaleModal(selectedBr) {
+  const canOverride = roleMeta().canOverrideStock;
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display" style="font-size:16px;">Record New Sale</strong>
+      <button class="btn-outline" onclick="closeModal()">✕</button>
+    </div>
+    <div class="grid-2">
+      <div><label class="text-muted">Branch</label><select id="nsBranch" class="select">${erp.branches.map(b => `<option value="${b.id}" ${b.id===selectedBr?'selected':''}>${b.name}</option>`).join('')}</select></div>
+      <div><label class="text-muted">Sales Channel</label><select id="nsChan" class="select"><option value="Offline">Offline (Shop / Kiosk)</option><option value="Online">Online (Live / Web)</option></select></div>
+      <div><label class="text-muted">Customer</label><select id="nsCust" class="select">${erp.customers.map(c => `<option value="${c.id}">${c.name} (${c.type})</option>`).join('')}</select></div>
+      <div><label class="text-muted">Payment Method</label><select id="nsMethod" class="select"><option>Cash</option><option>Card</option><option>Bank Transfer</option><option>COD</option></select></div>
+    </div>
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <span class="text-muted">Line Items</span>
+        <button class="btn-outline" onclick="saleCart.push({sku:erp.products[0].sku,qty:1}); renderSaleModal(document.getElementById('nsBranch').value)">+ Add Item</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        ${saleCart.map((c, idx) => `
+          <div style="display:grid;grid-template-columns:2fr 70px 34px;gap:8px;align-items:center;">
+            <select class="select" onchange="saleCart[${idx}].sku=this.value">
+              ${erp.products.map(p => `<option value="${p.sku}" ${p.sku===c.sku?'selected':''}>${p.sku} • ${p.name} (${fmt(p.sellingPrice)})</option>`).join('')}
+            </select>
+            <input class="input tabular" type="number" min="1" value="${c.qty}" onchange="saleCart[${idx}].qty=Math.max(1,parseInt(this.value,10)||1)" />
+            <button class="btn-outline text-red" onclick="if(saleCart.length>1){saleCart.splice(${idx},1);renderSaleModal(document.getElementById('nsBranch').value)}">✕</button>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+    <div class="grid-2">
+      <div><label class="text-muted">Discount (${erp.settings.currency})</label><input id="nsDisc" class="input tabular" type="number" value="0" min="0" /></div>
+      <div><label class="text-muted">Amount Paid Now (${erp.settings.currency})</label><input id="nsPaid" class="input tabular" type="number" placeholder="Leave blank for Full Paid" /></div>
+    </div>
+    ${canOverride ? `<label style="display:flex;align-items:center;gap:8px;font-size:12px;"><input id="nsOverride" type="checkbox" /> Allow sale even if branch stock is insufficient (Authorized Override)</label>` : ''}
+    <button class="btn-primary w-full" onclick="submitNewSale()">Confirm &amp; Generate Invoice</button>
+  `);
+}
+
+function submitNewSale() {
+  const branchId = document.getElementById('nsBranch').value;
+  const channel = document.getElementById('nsChan').value;
+  const custId = document.getElementById('nsCust').value;
+  const method = document.getElementById('nsMethod').value;
+  const discount = parseFloat(document.getElementById('nsDisc').value) || 0;
+  const override = document.getElementById('nsOverride') ? document.getElementById('nsOverride').checked : false;
+
+  const cust = erp.customers.find(c => c.id === custId) || erp.customers[0];
+  const isWholesale = cust.type === 'Wholesale';
+
+  // Validate stock
+  for (const row of saleCart) {
+    const p = erp.products.find(x => x.sku === row.sku);
+    const avail = Number(p.branchStock[branchId] || 0);
+    if (!override && avail < row.qty) {
+      showToast(`Insufficient stock for ${p.name} at selected branch (${avail} left)`);
+      return;
+    }
+  }
+
+  let gross = 0;
+  const items = saleCart.map(row => {
+    const p = erp.products.find(x => x.sku === row.sku);
+    const unitPrice = isWholesale ? p.wholesalePrice : p.sellingPrice;
+    gross += unitPrice * row.qty;
+    const before = Number(p.branchStock[branchId] || 0);
+    p.branchStock[branchId] = Math.max(0, before - row.qty);
+    p.totalSold = Number(p.totalSold || 0) + row.qty;
+    p.updatedAt = nowStr();
+    return { sku: p.sku, name: p.name, brand: p.brand, qty: row.qty, unitPrice, unitCost: p.purchasePrice };
+  });
+
+  const totalAmount = Math.max(0, gross - discount);
+  const paidRaw = document.getElementById('nsPaid').value;
+  const amountPaid = paidRaw === '' ? totalAmount : Math.min(totalAmount, Math.max(0, parseFloat(paidRaw) || 0));
+  const status = amountPaid >= totalAmount ? 'Paid' : (amountPaid > 0 ? 'Partial' : 'Unpaid');
+  const invId = 'INV-' + String(2013 + erp.sales.length);
+
+  erp.sales.unshift({
+    id: invId, date: todayDate(), time: new Date().toTimeString().slice(0, 5),
+    branchId, channel, customerId: cust.id, customerName: cust.name,
+    salesperson: currentUser().name, method, totalAmount, amountPaid, discount, tax: 0, status, items
+  });
+
+  // Update branch cash & cash ledger + stock history
+  if (amountPaid > 0) {
+    const br = erp.branches.find(b => b.id === branchId);
+    if (br) br.cashBalance = Number(br.cashBalance || 0) + amountPaid;
+    erp.cashLedger.unshift({
+      id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Sale Inflow',
+      amount: amountPaid, person: currentUser().name, holder: br ? br.name : branchId, branchId, note: `${invId} (${method})`
+    });
+  }
+  items.forEach(i => {
+    const p = erp.products.find(x => x.sku === i.sku);
+    const after = Number(p.branchStock[branchId] || 0);
+    erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku: i.sku, branchId, beforeQty: after + i.qty, changeQty: -i.qty, afterQty: after, reason: `${channel} Sale ${invId}`, user: currentUser().name });
+  });
+
+  logAudit(`Recorded ${channel} sale ${invId} (${fmt(totalAmount)}, Paid: ${fmt(amountPaid)})`);
+  closeModal();
+  showToast(`Invoice ${invId} created`);
+  renderApp(true);
+}
+
+function collectSalePayment(saleId) {
+  const s = erp.sales.find(x => x.id === saleId);
+  if (!s) return;
+  const bal = Math.max(0, s.totalAmount - s.amountPaid);
+  s.amountPaid = s.totalAmount;
+  s.status = 'Paid';
+  const br = erp.branches.find(b => b.id === s.branchId);
+  if (br) br.cashBalance = Number(br.cashBalance || 0) + bal;
+  erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Receivable Collected', amount: bal, person: currentUser().name, holder: br ? br.name : s.branchId, branchId: s.branchId, note: `Collected balance for ${s.id}` });
+  logAudit(`Collected ${fmt(bal)} for ${s.id}`);
+  showToast(`Collected ${fmt(bal)} for ${s.id}`);
+  renderApp(true);
+}
+
+function openPrintableInvoice(saleId) {
+  const s = erp.sales.find(x => x.id === saleId);
+  if (!s) return;
+  const f = getSaleFinancials(s);
+  const br = erp.branches.find(b => b.id === s.branchId);
+  const st = erp.settings;
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;" class="no-print">
+      <strong class="font-display">Invoice ${s.id}</strong>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-primary" onclick="window.print()">Print / Save PDF</button>
+        <button class="btn-outline" onclick="closeModal()">Close</button>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid var(--border);padding-bottom:12px;">
+      <div style="display:flex;gap:10px;align-items:center;">
+        <img src="${st.logo || window.FALLBACK_IMG}" class="thumb-sm" style="width:46px;height:46px;" />
+        <div>
+          <div class="font-display" style="font-size:18px;font-weight:800;">${st.businessName}</div>
+          <div class="text-muted">${st.website} • ${st.adminEmail} • ${st.phone}</div>
+          <div class="text-muted">${br ? br.name + ' (' + br.address + ')' : st.address}</div>
+        </div>
+      </div>
+      <div style="text-align:right;">
+        <div class="badge badge-gold">${s.id}</div>
+        <div class="text-muted" style="margin-top:4px;">${s.date} ${s.time}</div>
+        <div class="badge ${s.status==='Paid'?'badge-green':'badge-red'}" style="margin-top:4px;">${s.status}</div>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;">
+      <div><strong>Bill To:</strong> ${s.customerName}</div>
+      <div><strong>Channel:</strong> ${s.channel} (${s.method})</div>
+    </div>
+    <table class="erp-table">
+      <thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Unit</th><th>Total</th></tr></thead>
+      <tbody>
+        ${s.items.map(i => {
+          const prod = erp.products.find(p => p.sku === i.sku);
+          return `
+            <tr>
+              <td><div style="display:flex;align-items:center;gap:8px;"><img src="${prod?.image || window.FALLBACK_IMG}" class="thumb-sm" style="width:28px;height:28px;" /><div><strong>${i.name}</strong><div class="text-muted">${i.brand || ''}</div></div></div></td>
+              <td>${i.sku}</td>
+              <td class="tabular">${i.qty}</td>
+              <td class="tabular">${fmt(i.unitPrice)}</td>
+              <td class="tabular"><strong>${fmt(i.unitPrice * i.qty)}</strong></td>
+            </tr>
+          `;
+        }).join('')}
+      </tbody>
+    </table>
+    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:13px;">
+      <div>Discount: <span class="tabular">${fmt(s.discount)}</span></div>
+      <div><strong>Total: <span class="tabular text-gold" style="font-size:16px;">${fmt(f.total)}</span></strong></div>
+      <div>Paid: <span class="tabular text-green">${fmt(f.paid)}</span> • Balance Due: <span class="tabular text-red">${fmt(f.balance)}</span></div>
+    </div>
+    <div class="text-muted" style="text-align:center;border-top:1px solid var(--border);padding-top:10px;">${st.invoiceFooter}</div>
+  `);
+}
+
+// --- 8. Purchase & Supplier Management ---
+window.renderPurchasesModule = function() {
+  const brId = erp.selectedBranchId;
+  const list = erp.purchases.filter(p => brId === 'ALL' || p.branchId === brId);
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Purchases &amp; Supplier Stock-In</h2>
+          <div class="text-muted">Auto-updates branch stock, inventory valuation, supplier payables &amp; cash</div>
+        </div>
+        <button class="btn-primary" onclick="openNewPurchaseModal()">+ Record Purchase</button>
+      </div>
+      <div class="table-wrap">
+        <table class="erp-table">
+          <thead><tr><th>PO #</th><th>Date</th><th>Supplier</th><th>Branch</th><th>Product</th><th>Qty</th><th>Total Cost</th><th>Paid / Due</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody>
+            ${list.map(p => {
+              const due = Math.max(0, p.totalCost - p.amountPaid);
+              const br = erp.branches.find(b => b.id === p.branchId)?.name || p.branchId;
+              return `
+                <tr>
+                  <td><span class="badge badge-gold">${p.id}</span></td>
+                  <td>${p.date}</td>
+                  <td><strong>${p.supplierName}</strong></td>
+                  <td>${br}</td>
+                  <td>${p.productName} <span class="text-muted">(${p.sku})</span></td>
+                  <td class="tabular">${p.qty}</td>
+                  <td class="tabular"><strong>${fmt(p.totalCost)}</strong></td>
+                  <td class="tabular">${fmt(p.amountPaid)}<div class="${due>0?'text-red':'text-muted'}">Due: ${fmt(due)}</div></td>
+                  <td><span class="badge ${p.status==='Paid'?'badge-green':'badge-amber'}">${p.status}</span></td>
+                  <td>${due > 0 ? `<button class="btn-primary" style="padding:5px 10px;font-size:11px;" onclick="paySupplier('${p.id}')">Pay Balance</button>` : '-'}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+};
+
+function openNewPurchaseModal() {
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Record Supplier Purchase</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div class="grid-2">
+      <select id="npSup" class="select">${erp.suppliers.map(s => `<option value="${s.id}">${s.name}</option>`).join('')}</select>
+      <select id="npBranch" class="select">${erp.branches.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}</select>
+      <select id="npSku" class="select">${erp.products.map(p => `<option value="${p.sku}">${p.sku} • ${p.name}</option>`).join('')}</select>
+      <input id="npQty" class="input" type="number" value="10" min="1" placeholder="Quantity Purchased" />
+      <input id="npCost" class="input" type="number" value="45" placeholder="Unit Purchase Cost (AED)" />
+      <input id="npPaid" class="input" type="number" placeholder="Amount Paid Now (blank = full)" />
+    </div>
+    <select id="npMethod" class="select"><option>Bank Transfer</option><option>Cash</option><option>Card</option></select>
+    <button class="btn-primary w-full" onclick="submitPurchase()">Confirm Purchase &amp; Add Stock</button>
+  `);
+}
+
+function submitPurchase() {
+  const supId = document.getElementById('npSup').value;
+  const branchId = document.getElementById('npBranch').value;
+  const sku = document.getElementById('npSku').value;
+  const qty = parseInt(document.getElementById('npQty').value, 10) || 0;
+  const unitCost = parseFloat(document.getElementById('npCost').value) || 0;
+  const method = document.getElementById('npMethod').value;
+  if (qty <= 0 || unitCost <= 0) { showToast('Enter valid qty and cost'); return; }
+
+  const sup = erp.suppliers.find(s => s.id === supId);
+  const p = erp.products.find(x => x.sku === sku);
+  const totalCost = qty * unitCost;
+  const paidRaw = document.getElementById('npPaid').value;
+  const amountPaid = paidRaw === '' ? totalCost : Math.min(totalCost, Math.max(0, parseFloat(paidRaw) || 0));
+  const status = amountPaid >= totalCost ? 'Paid' : (amountPaid > 0 ? 'Partial' : 'Unpaid');
+  const id = 'PUR-' + String(1001 + erp.purchases.length);
+
+  erp.purchases.unshift({ id, date: nowStr(), supplierId: sup.id, supplierName: sup.name, branchId, sku, productName: p.name, qty, unitCost, totalCost, amountPaid, method, status, notes: 'Confirmed PO' });
+  const before = Number(p.branchStock[branchId] || 0);
+  p.branchStock[branchId] = before + qty;
+  p.purchasePrice = unitCost;
+  p.totalPurchased = Number(p.totalPurchased || 0) + qty;
+  p.updatedAt = nowStr();
+
+  if (amountPaid > 0) {
+    const br = erp.branches.find(b => b.id === branchId);
+    if (br) br.cashBalance = Number(br.cashBalance || 0) - amountPaid;
+    erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Supplier Payment', amount: -amountPaid, person: currentUser().name, holder: sup.name, branchId, note: `${id} (${qty}× ${sku})` });
+  }
+  erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku, branchId, beforeQty: before, changeQty: qty, afterQty: before + qty, reason: `Supplier Purchase ${id}`, user: currentUser().name });
+  logAudit(`Recorded purchase ${id}: ${qty}× ${sku} (${fmt(totalCost)})`);
+  closeModal();
+  showToast(`Purchase ${id} added to inventory`);
+  renderApp(true);
+}
+
+function paySupplier(purId) {
+  const po = erp.purchases.find(p => p.id === purId);
+  if (!po) return;
+  const due = Math.max(0, po.totalCost - po.amountPaid);
+  po.amountPaid = po.totalCost;
+  po.status = 'Paid';
+  const br = erp.branches.find(b => b.id === po.branchId);
+  if (br) br.cashBalance = Number(br.cashBalance || 0) - due;
+  erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Supplier Payment', amount: -due, person: currentUser().name, holder: po.supplierName, branchId: po.branchId, note: `Balance settled for ${po.id}` });
+  logAudit(`Paid supplier balance ${fmt(due)} for ${po.id}`);
+  showToast(`Settled ${po.id}`);
+  renderApp(true);
+}
+
+// --- 9. Customers & Wholesale ---
+window.renderCustomersModule = function() {
+  const list = erp.customers.filter(c => uiState.custType === 'ALL' || c.type === uiState.custType);
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Customers &amp; Wholesale Accounts</h2>
+          <div class="text-muted">Retail &amp; Wholesale bulk buyers, order history &amp; outstanding balances</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <select class="select select-compact" onchange="uiState.custType=this.value; renderApp(false)">
+            <option value="ALL">All Types</option>
+            <option value="Retail" ${uiState.custType==='Retail'?'selected':''}>Retail</option>
+            <option value="Wholesale" ${uiState.custType==='Wholesale'?'selected':''}>Wholesale</option>
+          </select>
+          <button class="btn-primary" onclick="openAddCustomerModal()">+ Add Customer</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="erp-table">
+          <thead><tr><th>Customer</th><th>Type</th><th>Contact</th><th>MOQ</th><th>Total Purchases</th><th>Outstanding</th></tr></thead>
+          <tbody>
+            ${list.map(c => {
+              const orders = erp.sales.filter(s => s.customerId === c.id);
+              const total = orders.reduce((sum, s) => sum + Number(s.totalAmount || 0), 0);
+              const due = orders.reduce((sum, s) => sum + Math.max(0, Number(s.totalAmount || 0) - Number(s.amountPaid || 0)), 0);
+              return `
+                <tr>
+                  <td><strong>${c.name}</strong><div class="text-muted">${c.address}</div></td>
+                  <td><span class="badge ${c.type==='Wholesale'?'badge-gold':''}">${c.type}</span></td>
+                  <td>${c.email}<div class="text-muted">${c.phone}</div></td>
+                  <td class="tabular">${c.minOrderQty || 1}</td>
+                  <td class="tabular"><strong>${fmt(total)}</strong> (${orders.length} orders)</td>
+                  <td class="tabular ${due>0?'text-red':'text-green'}"><strong>${fmt(due)}</strong></td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+};
+
+function openAddCustomerModal() {
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Add Customer</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <input id="ncName" class="input" placeholder="Customer / Company Name" />
+    <select id="ncType" class="select"><option value="Retail">Retail Customer</option><option value="Wholesale">Wholesale / Bulk Customer</option></select>
+    <input id="ncEmail" class="input" placeholder="Email" />
+    <input id="ncPhone" class="input" placeholder="Phone" />
+    <input id="ncAddr" class="input" placeholder="Address" />
+    <button class="btn-primary w-full" onclick="createCustomer()">Save Customer</button>
+  `);
+}
+function createCustomer() {
+  const name = document.getElementById('ncName').value.trim();
+  if (!name) return;
+  const type = document.getElementById('ncType').value;
+  erp.customers.push({
+    id: 'CUS-' + String(erp.customers.length + 10), name, type,
+    email: document.getElementById('ncEmail').value.trim() || '-',
+    phone: document.getElementById('ncPhone').value.trim() || '-',
+    address: document.getElementById('ncAddr').value.trim() || '-',
+    minOrderQty: type === 'Wholesale' ? 5 : 1
+  });
+  logAudit(`Added ${type} customer: ${name}`);
+  closeModal();
+  showToast('Customer added');
+  renderApp(true);
+}
+
+// --- 11. Investors & Cash Flow Ledger ---
+window.renderInvestorsModule = function() {
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Investors &amp; Shareholders</h2>
+          <div class="text-muted">Capital contributions, ownership %, profit distributions &amp; withdrawals</div>
+        </div>
+        <button class="btn-primary" onclick="openCashTxModal()">+ Record Capital / Cash Tx</button>
+      </div>
+      <div class="table-wrap">
+        <table class="erp-table">
+          <thead><tr><th>Investor</th><th>Share %</th><th>Initial Capital</th><th>Added</th><th>Withdrawn</th><th>Profit Dist.</th><th>Current Balance</th></tr></thead>
+          <tbody>
+            ${erp.investors.map(inv => {
+              const bal = inv.initialCapital + inv.contributions - inv.withdrawals + inv.profitDistributed;
+              return `
+                <tr>
+                  <td><strong>${inv.name}</strong><div class="text-muted">${inv.email} • ${inv.contact}</div></td>
+                  <td class="tabular"><span class="badge badge-gold">${inv.sharePct}%</span></td>
+                  <td class="tabular">${fmt(inv.initialCapital)}</td>
+                  <td class="tabular text-green">+ ${fmt(inv.contributions)}</td>
+                  <td class="tabular text-red">- ${fmt(inv.withdrawals)}</td>
+                  <td class="tabular text-gold">+ ${fmt(inv.profitDistributed)}</td>
+                  <td class="tabular"><strong>${fmt(bal)}</strong></td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">Cash Flow &amp; Custody Ledger</h2><span class="text-muted">Tracks who added, holds, received, or spent money</span></div>
+      <div class="table-wrap">
+        <table class="erp-table">
+          <thead><tr><th>Date</th><th>Type</th><th>Person Responsible</th><th>Currently Held By</th><th>Amount</th><th>Note</th></tr></thead>
+          <tbody>
+            ${erp.cashLedger.map(c => `
+              <tr>
+                <td>${c.date}</td>
+                <td><span class="badge">${c.type}</span></td>
+                <td><strong>${c.person}</strong></td>
+                <td>${c.holder}</td>
+                <td class="tabular ${c.amount>=0?'text-green':'text-red'}"><strong>${c.amount>=0?'+ ':''}${fmt(c.amount)}</strong></td>
+                <td class="text-muted">${c.note}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+};
+
+function openCashTxModal() {
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Record Cash / Investor Transaction</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <select id="ctType" class="select">
+      <option value="Contribution">Additional Investment / Cash Added</option>
+      <option value="Withdrawal">Investor Withdrawal</option>
+      <option value="Profit Distribution">Profit Distribution</option>
+      <option value="Expense">Business Expense</option>
+      <option value="Cash Transfer">Cash Transfer</option>
+    </select>
+    <select id="ctInv" class="select">${erp.investors.map(i => `<option value="${i.id}">${i.name} (${i.sharePct}%)</option>`).join('')}</select>
+    <input id="ctAmt" class="input" type="number" placeholder="Amount (AED)" />
+    <input id="ctHolder" class="input" placeholder="Who holds / receives the money?" value="Main Owner (Bank)" />
+    <input id="ctNote" class="input" placeholder="Description / Reason" />
+    <button class="btn-primary w-full" onclick="submitCashTx()">Record Transaction</button>
+  `);
+}
+
+function submitCashTx() {
+  const type = document.getElementById('ctType').value;
+  const invId = document.getElementById('ctInv').value;
+  const amt = parseFloat(document.getElementById('ctAmt').value) || 0;
+  const holder = document.getElementById('ctHolder').value.trim() || currentUser().name;
+  const note = document.getElementById('ctNote').value.trim() || type;
+  if (amt <= 0) return;
+  const inv = erp.investors.find(i => i.id === invId);
+  if (inv) {
+    if (type === 'Contribution') inv.contributions += amt;
+    else if (type === 'Withdrawal') inv.withdrawals += amt;
+    else if (type === 'Profit Distribution') inv.profitDistributed += amt;
+  }
+  const signed = (type === 'Withdrawal' || type === 'Expense') ? -amt : amt;
+  erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type, amount: signed, person: currentUser().name, holder, branchId: 'BR-02', note });
+  logAudit(`Cash Ledger ${type}: ${fmt(amt)} (${note})`);
+  closeModal();
+  showToast('Cash transaction recorded');
+  renderApp(true);
+}
+
+// --- 3. User Management & Audit Log ---
+window.renderUsersModule = function() {
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">User Accounts &amp; Role Permissions</h2>
+          <div class="text-muted">Main Administrator (${window.MAIN_ADMIN_EMAIL}) is protected</div>
+        </div>
+        <button class="btn-primary" onclick="openAddUserModal()">+ Create User</button>
+      </div>
+      <div class="table-wrap">
+        <table class="erp-table">
+          <thead><tr><th>Name</th><th>Email / Phone</th><th>Role</th><th>Assigned Branch</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody>
+            ${erp.users.map(u => `
+              <tr>
+                <td><strong>${u.name}</strong></td>
+                <td>${u.email}<div class="text-muted">${u.phone}</div></td>
+                <td><span class="badge badge-gold">${window.ROLE_META[u.role]?.label || u.role}</span></td>
+                <td>${u.branchId === 'ALL' ? 'All Branches' : (erp.branches.find(b => b.id === u.branchId)?.name || u.branchId)}</td>
+                <td><span class="badge ${u.status==='Active'?'badge-green':'badge-red'}">${u.status}</span></td>
+                <td>${u.email.toLowerCase() === window.MAIN_ADMIN_EMAIL.toLowerCase() ? '<span class="text-muted">Protected Owner</span>' : `<button class="btn-outline" onclick="toggleUserStatus('${u.id}')">${u.status==='Active'?'Disable':'Reactivate'}</button>`}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">System Activity &amp; Audit Log</h2></div>
+      <div class="table-wrap">
+        <table class="erp-table">
+          <thead><tr><th>Time</th><th>User</th><th>Role</th><th>Action</th></tr></thead>
+          <tbody>
+            ${erp.auditLogs.slice(0, 25).map(l => `<tr><td>${l.time}</td><td><strong>${l.user}</strong></td><td><span class="badge">${l.role}</span></td><td>${l.action}</td></tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+};
+
+function openAddUserModal() {
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Create Staff / Partner Account</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <input id="nuName" class="input" placeholder="Full Name" />
+    <input id="nuEmail" class="input" placeholder="Email" />
+    <input id="nuPhone" class="input" placeholder="Phone" />
+    <select id="nuRole" class="select">
+      <option value="branch_manager">Branch Manager</option>
+      <option value="cashier">Shop Employee / Cashier</option>
+      <option value="inventory_manager">Inventory Manager</option>
+      <option value="wholesale_customer">Wholesale Customer</option>
+      <option value="supplier">Supplier</option>
+      <option value="investor">Investor / Shareholder</option>
+    </select>
+    <select id="nuBranch" class="select"><option value="ALL">All Branches</option>${erp.branches.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}</select>
+    <input id="nuPass" class="input" type="password" value="demo123" placeholder="Initial Password" />
+    <button class="btn-primary w-full" onclick="createUser()">Create Account</button>
+  `);
+}
+
+function createUser() {
+  const name = document.getElementById('nuName').value.trim();
+  const email = document.getElementById('nuEmail').value.trim().toLowerCase();
+  if (!name || !email || email === window.MAIN_ADMIN_EMAIL.toLowerCase()) { showToast('Invalid name or reserved email'); return; }
+  erp.users.push({
+    id: 'USR-' + String(erp.users.length + 10), name, email,
+    phone: document.getElementById('nuPhone').value.trim() || '-',
+    role: document.getElementById('nuRole').value,
+    branchId: document.getElementById('nuBranch').value,
+    status: 'Active', verified: true, passwordHash: document.getElementById('nuPass').value || 'demo123'
+  });
+  logAudit(`Created user account ${name} (${email})`);
+  closeModal();
+  showToast('User created');
+  renderApp(true);
+}
+
+function toggleUserStatus(uid) {
+  const u = erp.users.find(x => x.id === uid);
+  if (!u || u.email.toLowerCase() === window.MAIN_ADMIN_EMAIL.toLowerCase()) return;
+  u.status = u.status === 'Active' ? 'Disabled' : 'Active';
+  logAudit(`${u.status} account: ${u.name}`);
+  showToast(`${u.name} is now ${u.status}`);
+  renderApp(true);
+}
+
+// --- 2. Brand & Business Settings ---
+window.renderSettingsModule = function() {
+  const s = erp.settings;
+  return `
+    <div class="card" style="max-width:720px;">
+      <div class="card-header"><h2 class="card-title">Business Branding &amp; System Settings</h2></div>
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;gap:14px;align-items:center;">
+          <img id="setLogoPrev" src="${s.logo || window.FALLBACK_IMG}" class="thumb-lg" />
+          <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+            <label class="btn-outline" style="text-align:center;cursor:pointer;">📷 Upload New Business Logo<input type="file" accept="image/*" onchange="handleSettingsLogo(this)" style="display:none;" /></label>
+            <input id="setLogoUrl" class="input" value="${s.logo}" placeholder="Logo path or URL" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div><label class="text-muted">Business Name</label><input id="setName" class="input" value="${s.businessName}" /></div>
+          <div><label class="text-muted">Currency</label><input id="setCur" class="input" value="${s.currency}" /></div>
+          <div><label class="text-muted">Contact Email</label><input id="setEmail" class="input" value="${s.adminEmail}" /></div>
+          <div><label class="text-muted">Phone</label><input id="setPhone" class="input" value="${s.phone}" /></div>
+          <div><label class="text-muted">Website</label><input id="setWeb" class="input" value="${s.website}" /></div>
+          <div><label class="text-muted">Address</label><input id="setAddr" class="input" value="${s.address}" /></div>
+        </div>
+        <div><label class="text-muted">Invoice Footer Note</label><input id="setFoot" class="input" value="${s.invoiceFooter}" /></div>
+        <button class="btn-primary" onclick="saveSettings()">Save Brand Settings</button>
+      </div>
+    </div>
+  `;
+};
+
+function handleSettingsLogo(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = e => {
+    document.getElementById('setLogoUrl').value = e.target.result;
+    document.getElementById('setLogoPrev').src = e.target.result;
+  };
+  r.readAsDataURL(f);
+}
+
+function saveSettings() {
+  erp.settings.businessName = document.getElementById('setName').value.trim() || '24BuySeven';
+  erp.settings.currency = document.getElementById('setCur').value.trim() || 'AED';
+  erp.settings.adminEmail = document.getElementById('setEmail').value.trim();
+  erp.settings.phone = document.getElementById('setPhone').value.trim();
+  erp.settings.website = document.getElementById('setWeb').value.trim();
+  erp.settings.address = document.getElementById('setAddr').value.trim();
+  erp.settings.invoiceFooter = document.getElementById('setFoot').value.trim();
+  erp.settings.logo = document.getElementById('setLogoUrl').value.trim() || window.FALLBACK_IMG;
+  logAudit('Updated business brand settings');
+  showToast('Settings saved');
+  renderApp(true);
+}
+
+// --- Role-Specific Restricted Portals ---
+window.renderCustomerPortal = function() {
+  const u = currentUser();
+  const cus = erp.customers.find(c => c.id === u.linkedEntityId || c.email.toLowerCase() === u.email.toLowerCase()) || erp.customers[0];
+  const orders = erp.sales.filter(s => s.customerId === cus.id);
+  const due = orders.reduce((sum, s) => sum + Math.max(0, s.totalAmount - s.amountPaid), 0);
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div><h2 class="card-title">Welcome, ${cus.name}</h2><div class="text-muted">${cus.type} Account • ${cus.email}</div></div>
+        <span class="badge ${due>0?'badge-red':'badge-green'}">Outstanding Balance: ${fmt(due)}</span>
+      </div>
+      <div class="table-wrap">
+        <table class="erp-table">
+          <thead><tr><th>Invoice #</th><th>Date</th><th>Items</th><th>Total</th><th>Paid</th><th>Status</th><th>Invoice</th></tr></thead>
+          <tbody>
+            ${orders.map(o => `<tr><td><span class="badge badge-gold">${o.id}</span></td><td>${o.date}</td><td>${o.items.map(i=>`${i.qty}× ${i.name}`).join(', ')}</td><td class="tabular">${fmt(o.totalAmount)}</td><td class="tabular">${fmt(o.amountPaid)}</td><td><span class="badge">${o.status}</span></td><td><button class="btn-outline" onclick="openPrintableInvoice('${o.id}')">View PDF</button></td></tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+};
+
+window.renderSupplierPortal = function() {
+  const u = currentUser();
+  const sup = erp.suppliers.find(s => s.id === u.linkedEntityId || s.email.toLowerCase() === u.email.toLowerCase()) || erp.suppliers[0];
+  const pos = erp.purchases.filter(p => p.supplierId === sup.id);
+  const prods = erp.products.filter(p => p.supplierId === sup.id);
+  const owed = pos.reduce((sum, p) => sum + Math.max(0, p.totalCost - p.amountPaid), 0);
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div><h2 class="card-title">Supplier Portal — ${sup.name}</h2><div class="text-muted">${sup.contact} • ${sup.email}</div></div>
+        <span class="badge badge-amber">Receivable from 24BuySeven: ${fmt(owed)}</span>
+      </div>
+      <h3 class="font-display" style="font-size:15px;">Your Supplied Products (${prods.length})</h3>
+      <div class="kpi-grid-4" style="margin-bottom:16px;">
+        ${prods.map(p => `<div class="card" style="background:var(--bg-elevated);"><strong>${p.name}</strong><div class="text-muted">${p.sku} • Unit Cost: ${fmt(p.purchasePrice)}</div></div>`).join('')}
+      </div>
+      <h3 class="font-display" style="font-size:15px;">Purchase Orders &amp; Payment History</h3>
+      <div class="table-wrap">
+        <table class="erp-table">
+          <thead><tr><th>PO #</th><th>Date</th><th>Product</th><th>Qty</th><th>Total</th><th>Paid</th><th>Status</th></tr></thead>
+          <tbody>
+            ${pos.map(p => `<tr><td><span class="badge badge-gold">${p.id}</span></td><td>${p.date}</td><td>${p.productName}</td><td>${p.qty}</td><td class="tabular">${fmt(p.totalCost)}</td><td class="tabular">${fmt(p.amountPaid)}</td><td><span class="badge">${p.status}</span></td></tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+};
+
+window.renderInvestorPortal = function() {
+  const u = currentUser();
+  const inv = erp.investors.find(i => i.id === u.linkedEntityId || i.email.toLowerCase() === u.email.toLowerCase()) || erp.investors[0];
+  const bal = inv.initialCapital + inv.contributions - inv.withdrawals + inv.profitDistributed;
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div><h2 class="card-title">Investor Portfolio — ${inv.name}</h2><div class="text-muted">Since ${inv.startDate} • Ownership Share: ${inv.sharePct}%</div></div>
+        <span class="badge badge-gold">Current Balance: ${fmt(bal)}</span>
+      </div>
+      <div class="kpi-grid-4">
+        <div class="card"><div class="kpi-label">Initial Capital</div><div class="kpi-value tabular">${fmt(inv.initialCapital)}</div></div>
+        <div class="card"><div class="kpi-label">Added Contributions</div><div class="kpi-value tabular text-green">+ ${fmt(inv.contributions)}</div></div>
+        <div class="card"><div class="kpi-label">Withdrawals</div><div class="kpi-value tabular text-red">- ${fmt(inv.withdrawals)}</div></div>
+        <div class="card"><div class="kpi-label">Profit Distributed</div><div class="kpi-value tabular text-gold">+ ${fmt(inv.profitDistributed)}</div></div>
+      </div>
+    </div>
+  `;
+};

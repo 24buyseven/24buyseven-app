@@ -1,8 +1,10 @@
-const CACHE_NAME = '24buyseven-v2';
+const CACHE_NAME = '24buyseven-v3';
 const ASSETS = [
   '/',
   '/index.html',
   '/styles.css',
+  '/data.js',
+  '/modules.js',
   '/app.js',
   '/firebase-sync.js',
   '/manifest.webmanifest',

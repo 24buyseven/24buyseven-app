@@ -469,3 +469,41 @@ html, body {
   .sidebar, .topbar, .bottom-nav, .no-print { display: none !important; }
   body { background: #fff; color: #000; }
 }
+
+.prod-thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--bg-obsidian);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.prod-thumb-sm {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--bg-obsidian);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.img-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--bg-obsidian);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+}
+.img-preview {
+  width: 60px;
+  height: 60px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--bg-onyx);
+  border: 1px solid rgba(230, 161, 34, 0.35);
+  flex-shrink: 0;
+}
+

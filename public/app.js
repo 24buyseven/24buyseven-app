@@ -1,6 +1,16 @@
 // 24 Buy Seven — Web & Mobile POS, Daily Sales & Inventory Logic
 
 const STORAGE_KEY = '24buyseven_state_v1';
+const FALLBACK_IMG = 'assets/app_icon_512x512.png';
+
+const defaultProducts = [
+  { sku: 'SKU-001', name: 'Classic Chronograph Watch', category: 'Watches', brand: 'TimeCraft', cost: 45, sell: 95, stock: 14, min: 5, variant: '42mm Steel', image: 'assets/products/chrono_watch.jpg' },
+  { sku: 'SKU-002', name: 'Minimalist Leather Watch', category: 'Watches', brand: 'TimeCraft', cost: 30, sell: 68, stock: 3, min: 4, variant: 'Black Strap', image: 'assets/products/leather_watch.jpg' },
+  { sku: 'SKU-003', name: 'Polarized Aviator Shades', category: 'Sunglasses & Optical', brand: 'SunLux', cost: 22, sell: 55, stock: 19, min: 5, variant: 'Gold Frame', image: 'assets/products/aviator_shades.jpg' },
+  { sku: 'SKU-004', name: 'Oud Royale Eau de Parfum', category: 'Perfumes', brand: 'Al Noor', cost: 28, sell: 75, stock: 11, min: 4, variant: '100ml', image: 'assets/products/oud_perfume.jpg' },
+  { sku: 'SKU-005', name: 'Sterling Curb Chain', category: 'Jewelry', brand: '247 Studio', cost: 35, sell: 85, stock: 0, min: 3, variant: '20 inch', image: 'assets/products/curb_chain.jpg' },
+  { sku: 'SKU-006', name: 'Signature Watch & Eyewear Set', category: 'Accessories', brand: '247 Studio', cost: 52, sell: 105, stock: 8, min: 3, variant: 'Gift Box', image: 'assets/products/gift_set.jpg' }
+];
 
 const defaultState = {
   activeTab: 'report',
@@ -16,14 +26,7 @@ const defaultState = {
     editStock: true,
     showProfit: true
   },
-  products: [
-    { sku: 'SKU-001', name: 'Classic Chronograph Watch', category: 'Watches', brand: 'TimeCraft', cost: 45, sell: 95, stock: 14, min: 5, variant: '42mm Steel' },
-    { sku: 'SKU-002', name: 'Minimalist Leather Watch', category: 'Watches', brand: 'TimeCraft', cost: 30, sell: 68, stock: 3, min: 4, variant: 'Black Strap' },
-    { sku: 'SKU-003', name: 'Polarized Aviator Shades', category: 'Sunglasses & Optical', brand: 'SunLux', cost: 22, sell: 55, stock: 19, min: 5, variant: 'Gold Frame' },
-    { sku: 'SKU-004', name: 'Oud Royale Eau de Parfum', category: 'Perfumes', brand: 'Al Noor', cost: 28, sell: 75, stock: 11, min: 4, variant: '100ml' },
-    { sku: 'SKU-005', name: 'Sterling Curb Chain', category: 'Jewelry', brand: '247 Studio', cost: 35, sell: 85, stock: 0, min: 3, variant: '20 inch' },
-    { sku: 'SKU-006', name: 'Signature Watch & Eyewear Set', category: 'Accessories', brand: '247 Studio', cost: 52, sell: 105, stock: 8, min: 3, variant: 'Gift Box' }
-  ],
+  products: defaultProducts,
   transactions: [
     { id: 'INV-2012', type: 'sale', date: '2026-12-11', time: '18:22', customer: 'Sarah Ahmed', channel: 'Online', method: 'COD', status: 'Unpaid', items: [{ sku: 'SKU-006', name: 'Signature Watch & Eyewear Set', qty: 2, sell: 105, cost: 52 }], discount: 0 },
     { id: 'INV-2011', type: 'sale', date: '2026-12-11', time: '16:40', customer: 'Omar Khan', channel: 'Offline', method: 'Card', status: 'Paid', items: [{ sku: 'SKU-001', name: 'Classic Chronograph Watch', qty: 1, sell: 95, cost: 45 }, { sku: 'SKU-003', name: 'Polarized Aviator Shades', qty: 1, sell: 55, cost: 22 }], discount: 10 },
@@ -39,12 +42,24 @@ const defaultState = {
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return { ...defaultState, ...JSON.parse(raw) };
+    if (raw) {
+      const parsed = { ...defaultState, ...JSON.parse(raw) };
+      // Backfill sample images if cached products don't have an image yet
+      parsed.products = (parsed.products || []).map(p => {
+        if (!p.image) {
+          const def = defaultProducts.find(d => d.sku === p.sku);
+          return { ...p, image: def ? def.image : FALLBACK_IMG };
+        }
+        return p;
+      });
+      return parsed;
+    }
   } catch (e) {}
   return structuredClone(defaultState);
 }
 
 let state = loadState();
+let pendingProductImage = '';
 
 function persistState() {
   try {
@@ -65,6 +80,10 @@ window.applyRemoteState = function(remote) {
 // --- Helpers ---
 function fmtAED(n) {
   return 'AED ' + Number(n).toLocaleString('en-AE', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+}
+function getProductImg(sku) {
+  const p = state.products.find(x => x.sku === sku);
+  return (p && p.image) ? p.image : FALLBACK_IMG;
 }
 function getStockStatus(p) {
   if (p.stock <= 0) return 'Out of Stock';
@@ -323,19 +342,22 @@ function renderAdd() {
         ${state.cart.map((c, idx) => {
           const p = state.products.find(x => x.sku === c.sku) || state.products[0];
           return `
-            <div style="background:var(--bg-obsidian);border:1px solid var(--border);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <select onchange="state.cart[${idx}].sku=this.value; render()" class="select" style="padding:6px 8px;">
-                  ${state.products.map(pr => `<option value="${pr.sku}" ${pr.sku===c.sku?'selected':''}>${pr.sku} • ${pr.name} (${pr.stock} left)</option>`).join('')}
-                </select>
-                ${state.cart.length > 1 ? `<button onclick="state.cart.splice(${idx},1); render()" style="background:none;border:none;color:var(--red);cursor:pointer;">✕</button>` : ''}
-              </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
-                <span class="text-muted">Sell: <strong style="color:var(--snow)">${fmtAED(p.sell)}</strong> ${state.staffPermissions.showProfit ? '• Cost: ' + fmtAED(p.cost) : ''}</span>
-                <div style="display:flex;align-items:center;gap:8px;">
-                  <button onclick="state.cart[${idx}].qty=Math.max(1,state.cart[${idx}].qty-1); render()" style="width:26px;height:26px;border-radius:6px;border:none;background:var(--bg-onyx);color:var(--snow);cursor:pointer;">-</button>
-                  <strong class="tabular">${c.qty}</strong>
-                  <button onclick="state.cart[${idx}].qty++; render()" style="width:26px;height:26px;border-radius:6px;border:none;background:var(--bg-onyx);color:var(--snow);cursor:pointer;">+</button>
+            <div style="background:var(--bg-obsidian);border:1px solid var(--border);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:center;">
+              <img src="${p.image || FALLBACK_IMG}" alt="${p.name}" class="prod-thumb-sm" />
+              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <select onchange="state.cart[${idx}].sku=this.value; render()" class="select" style="padding:6px 8px;">
+                    ${state.products.map(pr => `<option value="${pr.sku}" ${pr.sku===c.sku?'selected':''}>${pr.sku} • ${pr.name} (${pr.stock} left)</option>`).join('')}
+                  </select>
+                  ${state.cart.length > 1 ? `<button onclick="state.cart.splice(${idx},1); render()" style="background:none;border:none;color:var(--red);cursor:pointer;">✕</button>` : ''}
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+                  <span class="text-muted">Sell: <strong style="color:var(--snow)">${fmtAED(p.sell)}</strong> ${state.staffPermissions.showProfit ? '• Cost: ' + fmtAED(p.cost) : ''}</span>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <button onclick="state.cart[${idx}].qty=Math.max(1,state.cart[${idx}].qty-1); render()" style="width:26px;height:26px;border-radius:6px;border:none;background:var(--bg-onyx);color:var(--snow);cursor:pointer;">-</button>
+                    <strong class="tabular">${c.qty}</strong>
+                    <button onclick="state.cart[${idx}].qty++; render()" style="width:26px;height:26px;border-radius:6px;border:none;background:var(--bg-onyx);color:var(--snow);cursor:pointer;">+</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -414,17 +436,21 @@ function renderSales() {
         const { total, profit } = calcSaleTotals(tx);
         const isBundle = tx.items.length > 1;
         const title = isBundle ? `Bundle • ${tx.items.length} items` : tx.items[0].name;
+        const thumb = getProductImg(tx.items[0].sku);
         return `
           <div class="card" onclick="openInvoice('${tx.id}')" style="cursor:pointer;display:flex;flex-direction:column;gap:8px;">
-            <div style="display:flex;justify-content:space-between;gap:10px;">
-              <div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                  <span class="badge badge-gold">${tx.id}</span>
-                  <span class="badge">${tx.channel}</span>
-                  ${tx.status === 'Unpaid' ? '<span class="badge badge-red">Unpaid</span>' : ''}
+            <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;">
+              <div style="display:flex;gap:10px;align-items:center;min-width:0;">
+                <img src="${thumb}" alt="${title}" class="prod-thumb-sm" />
+                <div style="min-width:0;">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                    <span class="badge badge-gold">${tx.id}</span>
+                    <span class="badge">${tx.channel}</span>
+                    ${tx.status === 'Unpaid' ? '<span class="badge badge-red">Unpaid</span>' : ''}
+                  </div>
+                  <div style="font-weight:600;font-size:14px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</div>
+                  <div class="text-muted" style="font-size:12px;">${tx.customer} • ${tx.date} ${tx.time}</div>
                 </div>
-                <div style="font-weight:600;font-size:14px;margin-top:6px;">${title}</div>
-                <div class="text-muted" style="font-size:12px;">${tx.customer} • ${tx.date} ${tx.time}</div>
               </div>
               <div style="text-align:right;flex-shrink:0;">
                 <div class="font-display tabular" style="font-weight:700;font-size:15px;">${fmtAED(total)}</div>
@@ -494,25 +520,68 @@ function renderStock() {
         const col = st === 'In Stock' ? 'text-green' : (st === 'Low Stock' ? 'text-amber' : 'text-red');
         return `
           <div class="card ${cls}" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-            <div style="min-width:0;">
-              <div style="display:flex;gap:6px;align-items:center;">
-                <span class="badge badge-gold">${p.sku}</span>
-                <span class="badge">${p.variant}</span>
-              </div>
-              <div style="font-weight:600;font-size:14px;margin-top:6px;">${p.name}</div>
-              <div class="text-muted tabular" style="font-size:12px;">
-                ${state.staffPermissions.showProfit ? 'Cost ' + fmtAED(p.cost) + ' • ' : ''}Sell <strong style="color:var(--snow)">${fmtAED(p.sell)}</strong>
+            <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+              <img src="${p.image || FALLBACK_IMG}" alt="${p.name}" class="prod-thumb" />
+              <div style="min-width:0;">
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <span class="badge badge-gold">${p.sku}</span>
+                  <span class="badge">${p.variant}</span>
+                </div>
+                <div style="font-weight:600;font-size:14px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</div>
+                <div class="text-muted tabular" style="font-size:12px;">
+                  ${state.staffPermissions.showProfit ? 'Cost ' + fmtAED(p.cost) + ' • ' : ''}Sell <strong style="color:var(--snow)">${fmtAED(p.sell)}</strong>
+                </div>
               </div>
             </div>
-            <div style="text-align:right;flex-shrink:0;">
-              <div class="font-display tabular ${col}" style="font-size:20px;font-weight:700;">${p.stock}</div>
-              ${state.staffPermissions.editStock ? `<button onclick="restockProduct('${p.sku}')" class="btn-secondary" style="padding:3px 8px;font-size:11px;">+ Restock</button>` : '<span class="text-muted" style="font-size:11px;">in stock</span>'}
+            <div style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+              <div class="font-display tabular ${col}" style="font-size:20px;font-weight:700;line-height:1;">${p.stock}</div>
+              ${state.staffPermissions.editStock ? `
+                <div style="display:flex;gap:4px;">
+                  <button onclick="openEditProduct('${p.sku}')" class="btn-secondary" style="padding:3px 7px;font-size:11px;color:var(--snow);border-color:var(--border);">Edit</button>
+                  <button onclick="restockProduct('${p.sku}')" class="btn-secondary" style="padding:3px 7px;font-size:11px;">+5</button>
+                </div>
+              ` : '<span class="text-muted" style="font-size:11px;">in stock</span>'}
             </div>
           </div>
         `;
       }).join('')}
     </div>
   `;
+}
+
+// --- Image Upload & Compression ---
+function handleImageFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const size = 240;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const minSide = Math.min(img.width, img.height);
+      const sx = (img.width - minSide) / 2;
+      const sy = (img.height - minSide) / 2;
+      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+      pendingProductImage = canvas.toDataURL('image/jpeg', 0.82);
+      const prev = document.getElementById('prodImgPreview');
+      const urlInput = document.getElementById('prodImgUrl');
+      if (prev) prev.src = pendingProductImage;
+      if (urlInput) urlInput.value = '';
+      showToast('Picture attached');
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function previewUrlImage(val) {
+  pendingProductImage = val.trim();
+  const prev = document.getElementById('prodImgPreview');
+  if (prev) prev.src = pendingProductImage || FALLBACK_IMG;
 }
 
 // --- Actions ---
@@ -594,6 +663,89 @@ function exportCSV() {
 }
 
 // --- Modals ---
+function productFormHTML(p = null) {
+  const isEdit = !!p;
+  pendingProductImage = p ? (p.image || '') : '';
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display" style="font-size:16px;">${isEdit ? 'Edit ' + p.sku : 'Add New Product SKU'}</strong>
+      <button onclick="closeModal()" style="background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;">✕</button>
+    </div>
+
+    <div class="img-picker-row">
+      <img id="prodImgPreview" src="${pendingProductImage || FALLBACK_IMG}" alt="Preview" class="img-preview" />
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
+        <label class="btn-secondary" style="display:inline-block;text-align:center;cursor:pointer;">
+          📷 Choose / Take Picture
+          <input type="file" accept="image/*" capture="environment" onchange="handleImageFile(this)" style="display:none;" />
+        </label>
+        <input id="prodImgUrl" class="input" style="padding:6px 8px;font-size:11px;" placeholder="Or paste Image URL..." value="${pendingProductImage.startsWith('data:') ? '' : pendingProductImage}" oninput="previewUrlImage(this.value)" />
+      </div>
+    </div>
+
+    <input id="newProdName" class="input" placeholder="Product Name" value="${p ? p.name : ''}" />
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <select id="newProdCat" class="select">
+        ${['Watches', 'Sunglasses & Optical', 'Perfumes', 'Jewelry', 'Accessories'].map(c => `<option ${p && p.category===c?'selected':''}>${c}</option>`).join('')}
+      </select>
+      <input id="newProdVar" class="input" placeholder="Variant (e.g. 42mm)" value="${p ? p.variant : ''}" />
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+      <div>
+        <label class="text-muted" style="font-size:11px;display:block;margin-bottom:2px;">Cost (AED)</label>
+        <input id="newProdCost" class="input tabular" type="number" placeholder="45" value="${p ? p.cost : ''}" />
+      </div>
+      <div>
+        <label class="text-muted" style="font-size:11px;display:block;margin-bottom:2px;">Sell (AED)</label>
+        <input id="newProdSell" class="input tabular" type="number" placeholder="95" value="${p ? p.sell : ''}" />
+      </div>
+      <div>
+        <label class="text-muted" style="font-size:11px;display:block;margin-bottom:2px;">Stock Qty</label>
+        <input id="newProdQty" class="input tabular" type="number" placeholder="10" value="${p ? p.stock : ''}" />
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;">
+      ${isEdit ? `<button onclick="deleteProduct('${p.sku}')" style="padding:12px 14px;border-radius:12px;border:none;background:rgba(239,68,68,0.18);color:var(--red);font-weight:700;cursor:pointer;">Delete</button>` : ''}
+      <button onclick="${isEdit ? `saveProductEdit('${p.sku}')` : 'createProduct()'}" class="btn-primary" style="flex:1;">${isEdit ? 'Save Changes' : 'Save Product'}</button>
+    </div>
+  `;
+}
+
+function openEditProduct(sku) {
+  const p = state.products.find(x => x.sku === sku);
+  if (!p) return;
+  document.getElementById('modalBackdrop').classList.remove('hidden');
+  document.getElementById('modalBody').innerHTML = productFormHTML(p);
+}
+
+function saveProductEdit(sku) {
+  const p = state.products.find(x => x.sku === sku);
+  if (!p) return;
+  const name = document.getElementById('newProdName').value.trim();
+  const sell = parseFloat(document.getElementById('newProdSell').value) || 0;
+  if (!name || sell <= 0) { showToast('Enter product name and selling price'); return; }
+  p.name = name;
+  p.category = document.getElementById('newProdCat').value;
+  p.variant = document.getElementById('newProdVar').value.trim() || 'Standard';
+  p.cost = parseFloat(document.getElementById('newProdCost').value) || 0;
+  p.sell = sell;
+  p.stock = parseInt(document.getElementById('newProdQty').value, 10) || 0;
+  p.image = pendingProductImage || FALLBACK_IMG;
+  closeModal();
+  showToast(`Updated ${sku}`);
+  render();
+}
+
+function deleteProduct(sku) {
+  if (state.products.length <= 1) { showToast('Keep at least 1 product'); return; }
+  state.products = state.products.filter(x => x.sku !== sku);
+  state.cart = state.cart.filter(c => c.sku !== sku);
+  if (state.cart.length === 0) state.cart = [{ sku: state.products[0].sku, qty: 1 }];
+  closeModal();
+  showToast(`Removed ${sku}`);
+  render();
+}
+
 function openModal(type) {
   document.getElementById('modalBackdrop').classList.remove('hidden');
   const body = document.getElementById('modalBody');
@@ -638,29 +790,7 @@ function openModal(type) {
       <button onclick="exportCSV()" class="btn-secondary" style="width:100%;padding:12px;">Download CSV / Excel</button>
     `;
   } else if (type === 'addProductModal') {
-    body.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong class="font-display" style="font-size:16px;">Add New Product SKU</strong>
-        <button onclick="closeModal()" style="background:none;border:none;color:var(--muted);font-size:16px;cursor:pointer;">✕</button>
-      </div>
-      <input id="newProdName" class="input" placeholder="Product Name" />
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <select id="newProdCat" class="select">
-          <option>Watches</option>
-          <option>Sunglasses &amp; Optical</option>
-          <option>Perfumes</option>
-          <option>Jewelry</option>
-          <option>Accessories</option>
-        </select>
-        <input id="newProdVar" class="input" placeholder="Variant (e.g. 42mm)" />
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
-        <input id="newProdCost" class="input" type="number" placeholder="Cost AED" />
-        <input id="newProdSell" class="input" type="number" placeholder="Sell AED" />
-        <input id="newProdQty" class="input" type="number" placeholder="Qty" />
-      </div>
-      <button onclick="createProduct()" class="btn-primary">Save Product</button>
-    `;
+    body.innerHTML = productFormHTML(null);
   }
 }
 
@@ -672,8 +802,11 @@ function createProduct() {
   const sell = parseFloat(document.getElementById('newProdSell').value) || 0;
   const stock = parseInt(document.getElementById('newProdQty').value, 10) || 0;
   if (!name || sell <= 0) { showToast('Enter product name and selling price'); return; }
-  const sku = 'SKU-00' + (state.products.length + 1);
-  state.products.unshift({ sku, name, category, brand: '247 Studio', cost, sell, stock, min: 4, variant });
+  const sku = 'SKU-' + String(state.products.length + 1).padStart(3, '0');
+  state.products.unshift({
+    sku, name, category, brand: '247 Studio', cost, sell, stock, min: 4, variant,
+    image: pendingProductImage || FALLBACK_IMG
+  });
   closeModal();
   showToast(`Added ${sku}: ${name}`);
   render();

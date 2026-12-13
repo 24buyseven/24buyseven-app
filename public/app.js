@@ -34,23 +34,42 @@ let uiState = {
   advanceOpen: false
 };
 
+let _isApplyingRemote = false;
+
 function saveERP() {
   try { localStorage.setItem(window.ERP_STORAGE_KEY, JSON.stringify(erp)); } catch (e) {}
-  if (window.pushToFirebase) window.pushToFirebase(erp);
+  if (_isApplyingRemote) return;
+  const u = currentUser();
+  const canPush = u && ['admin', 'branch_manager', 'inventory_manager', 'cashier'].includes(u.role);
+  if (window.pushToFirebase && canPush) {
+    window.pushToFirebase(erp, { updatedBy: u.email || u.name, updatedByRole: u.role });
+  }
 }
 
 window.applyRemoteState = function(remote) {
   if (!remote) return;
-  if (Array.isArray(remote.products)) erp.products = remote.products;
-  if (Array.isArray(remote.sales)) erp.sales = remote.sales;
-  if (Array.isArray(remote.purchases)) erp.purchases = remote.purchases;
-  renderApp(false);
+  _isApplyingRemote = true;
+  try {
+    const keys = [
+      'products', 'sales', 'expenses', 'purchases', 'branches',
+      'stockTransfers', 'stockHistory', 'customers', 'suppliers',
+      'investors', 'cashLedger', 'users', 'auditLogs'
+    ];
+    keys.forEach(k => { if (Array.isArray(remote[k])) erp[k] = remote[k]; });
+    if (remote.settings && typeof remote.settings === 'object') {
+      erp.settings = { ...erp.settings, ...remote.settings };
+    }
+    try { localStorage.setItem(window.ERP_STORAGE_KEY, JSON.stringify(erp)); } catch (e) {}
+    renderApp(false);
+  } finally {
+    _isApplyingRemote = false;
+  }
 };
 
 // --- Helpers ---
 function fmt(n) {
   const cur = (erp.settings && erp.settings.currency) || 'AED';
-  return `${cur} ${Number(n || 0).toLocaleString('en-AE', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  return `${cur}\u00A0${Number(n || 0).toLocaleString('en-AE', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
 function nowStr() {
   const d = new Date();
@@ -216,7 +235,18 @@ function renderAuth() {
   `;
 }
 
-function handleGoogleSignIn() {
+async function handleGoogleSignIn() {
+  if (window.firebaseGoogleSignIn) {
+    try {
+      const fbUser = await window.firebaseGoogleSignIn();
+      if (fbUser && fbUser.email) {
+        completeGoogleLogin(fbUser.email, fbUser.displayName);
+        return;
+      }
+    } catch (e) {
+      // Fall back to email prompt if popup blocked or Auth not enabled
+    }
+  }
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <strong class="font-display" style="font-size:16px;">Continue with Google</strong>
@@ -231,14 +261,13 @@ function handleGoogleSignIn() {
   `);
 }
 
-function confirmGoogleSignIn() {
-  const email = (document.getElementById('gEmailInput').value || '').trim().toLowerCase();
+function completeGoogleLogin(emailRaw, displayName) {
+  const email = (emailRaw || '').trim().toLowerCase();
   if (!email || !email.includes('@')) { showToast('Enter a valid Google email'); return; }
   let u = erp.users.find(x => x.email.toLowerCase() === email);
   if (!u) {
-    // New Google user joins as Retail Customer (never auto-admin)
     const cusId = 'CUS-' + String(erp.customers.length + 10);
-    const name = email.split('@')[0];
+    const name = displayName || email.split('@')[0];
     erp.customers.push({ id: cusId, name, type: 'Retail', email, phone: '-', address: 'Google Sign-In', minOrderQty: 1 });
     u = { id: 'USR-' + String(erp.users.length + 10), name, email, phone: '-', role: 'customer', branchId: 'ALL', linkedEntityId: cusId, status: 'Active', verified: true, passwordHash: '' };
     erp.users.push(u);
@@ -246,6 +275,59 @@ function confirmGoogleSignIn() {
   }
   closeModal();
   quickLogin(u.id);
+}
+
+function confirmGoogleSignIn() {
+  const email = (document.getElementById('gEmailInput').value || '').trim().toLowerCase();
+  completeGoogleLogin(email);
+}
+
+function openSyncStatusModal() {
+  const st = window._fbSyncState || { mode: 'local', label: 'Local Live', hasCloud: false };
+  const u = currentUser();
+  const isAdmin = u && u.role === 'admin';
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display" style="font-size:16px;">Live Cloud Sync</strong>
+      <button class="btn-outline" onclick="closeModal()">✕</button>
+    </div>
+    <div class="card" style="background:var(--bg-elevated);padding:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <span class="kpi-label">Sync Status</span>
+        <span class="badge ${st.hasCloud ? 'badge-green' : 'badge-amber'}">${st.label}</span>
+      </div>
+      <div class="text-muted" style="margin-top:6px;">
+        ${st.hasCloud
+          ? `Connected to Firebase project <strong>buy-seven</strong>. Every edit from the Main Account syncs live across devices.`
+          : `Running in Local Live mode. When deployed on <strong>buy-seven.web.app</strong>, Firebase Hosting auto-connects Cloud Firestore.`
+        }
+      </div>
+      ${st.lastSyncAt ? `<div class="text-muted" style="margin-top:6px;">Last synced: <span class="nowrap">${st.lastSyncAt.slice(0,19).replace('T',' ')}</span>${st.lastUpdatedBy ? ' by ' + st.lastUpdatedBy : ''}</div>` : ''}
+      ${st.error ? `<div class="text-red" style="margin-top:6px;font-size:11px;">${st.error}</div>` : ''}
+    </div>
+    ${st.hasCloud ? `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button class="btn-primary" onclick="if(window.pushToFirebase&&currentUser()){window.pushToFirebase(erp,{updatedBy:currentUser().email,updatedByRole:currentUser().role});showToast('Pushing live update...');}">Push Live Now</button>
+        <button class="btn-outline" onclick="if(window.pullFromFirebaseNow){window.pullFromFirebaseNow().then(ok=>showToast(ok?'Pulled latest live data':'No cloud snapshot yet'));}">Pull Latest</button>
+      </div>
+    ` : ''}
+    ${isAdmin ? `
+      <details style="margin-top:4px;">
+        <summary class="text-muted" style="cursor:pointer;font-weight:600;">Manual Firebase Web Config (for localhost / custom domain)</summary>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
+          <div>
+            <label class="field-label" for="fbApiKey">Firebase Web API Key</label>
+            <input id="fbApiKey" class="input" placeholder="AIzaSy..." />
+          </div>
+          <div>
+            <label class="field-label" for="fbAppId">Firebase App ID</label>
+            <input id="fbAppId" class="input" placeholder="1:802573487258:web:..." />
+          </div>
+          <button class="btn-outline w-full" onclick="window.saveFirebaseManualConfig(document.getElementById('fbApiKey').value, document.getElementById('fbAppId').value)">Save &amp; Connect Cloud</button>
+        </div>
+      </details>
+    ` : ''}
+  `);
 }
 
 function openDemoRolesModal() {
@@ -256,9 +338,9 @@ function openDemoRolesModal() {
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
       ${erp.users.map(u => `
-        <button class="btn-outline" style="text-align:left;padding:8px 10px;" onclick="closeModal(); quickLogin('${u.id}')">
-          <div style="font-weight:700;">${u.name}</div>
-          <div class="text-muted">${window.ROLE_META[u.role].label}</div>
+        <button class="btn-outline" style="text-align:left;padding:8px 10px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;" onclick="closeModal(); quickLogin('${u.id}')">
+          <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;">${u.name}</div>
+          <div class="text-muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;">${window.ROLE_META[u.role].label}</div>
         </button>
       `).join('')}
     </div>
@@ -330,10 +412,10 @@ function logout() {
 // --- Advance Mega-Menu Items ---
 const ADVANCE_MODULES = [
   { id: 'branches', ico: '🏬', title: 'Branches & Transfers', sub: 'Multi-shop stock & transfers', roles: ['admin', 'branch_manager', 'inventory_manager'] },
-  { id: 'purchases', ico: '🛒', title: 'Purchases & Stock In', sub: 'Supplier POs & payables', roles: ['admin', 'branch_manager', 'inventory_manager'] },
+  { id: 'purchases', ico: '🛒', title: 'Purchases & Stock', sub: 'Supplier POs & payables', roles: ['admin', 'branch_manager', 'inventory_manager'] },
   { id: 'customers', ico: '👥', title: 'Customers & Wholesale', sub: 'Retail & bulk accounts', roles: ['admin', 'branch_manager', 'cashier'] },
-  { id: 'investors', ico: '💼', title: 'Investors & Cash Flow', sub: 'Shareholders & custody', roles: ['admin'] },
-  { id: 'users', ico: '🛡️', title: 'Users & Activity Log', sub: 'Roles & audit trail', roles: ['admin'] },
+  { id: 'investors', ico: '💼', title: 'Investors & Cash', sub: 'Shareholders & custody', roles: ['admin'] },
+  { id: 'users', ico: '🛡️', title: 'Users & Activity', sub: 'Roles & audit trail', roles: ['admin'] },
   { id: 'settings', ico: '⚙️', title: 'Brand & Settings', sub: 'Logo, currency & info', roles: ['admin'] }
 ];
 
@@ -846,11 +928,13 @@ function renderSales() {
     </div>
 
     <!-- Today / Recent Sales & Expenses Feed -->
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
-      <span class="font-display" style="font-weight:700;font-size:14px;">Recent • ${branchSales.length} sales</span>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <span class="font-display nowrap" style="font-weight:700;font-size:14px;">Recent • ${branchSales.length} sales</span>
+      </div>
       <div class="chip-row" style="padding:0;">
         ${['ALL', 'Paid', 'Unpaid', 'Online', 'Offline'].map(f => `
-          <button class="chip ${uiState.salesFilter===f?'active':''}" style="padding:4px 10px;font-size:11px;" onclick="uiState.salesFilter='${f}'; renderApp(false)">${f==='ALL'?'All':f}</button>
+          <button class="chip ${uiState.salesFilter===f?'active':''}" style="padding:5px 11px;font-size:11.5px;" onclick="uiState.salesFilter='${f}'; renderApp(false)">${f==='ALL'?'All':f}</button>
         `).join('')}
       </div>
     </div>
@@ -865,12 +949,12 @@ function renderSales() {
         if (item._kind === 'expense') {
           return `
             <div class="bx-item-card border-l-red">
-              <div>
+              <div style="min-width:0;flex:1;">
                 <div style="font-weight:600;font-size:13px;">${item.category}</div>
-                <div class="text-muted">${item.description} • ${item.date}</div>
+                <div class="text-muted">${item.description} • <span class="nowrap">${item.date}</span></div>
               </div>
-              <div style="text-align:right;">
-                <div class="font-display text-red tabular" style="font-weight:700;font-size:14px;">- ${fmt(item.amount)}</div>
+              <div style="text-align:right;flex-shrink:0;">
+                <div class="font-display text-red tabular nowrap" style="font-weight:700;font-size:14px;">- ${fmt(item.amount)}</div>
                 <span class="badge">Expense</span>
               </div>
             </div>
@@ -883,21 +967,21 @@ function renderSales() {
         return `
           <div class="bx-item-card" style="flex-direction:column;align-items:stretch;cursor:pointer;" onclick="openPrintableInvoice('${item.id}')">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-              <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
                 <img src="${prod?.image || window.FALLBACK_IMG}" alt="${title}" class="thumb-sm" loading="lazy" />
-                <div style="min-width:0;">
+                <div style="min-width:0;flex:1;">
                   <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
                     <span class="badge badge-gold">${item.id}</span>
                     <span class="badge">${item.channel}</span>
                     ${item.status !== 'Paid' ? `<span class="badge badge-red">${item.status}</span>` : ''}
                   </div>
                   <div style="font-weight:600;font-size:13px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</div>
-                  <div class="text-muted">${item.customerName} • ${item.date}</div>
+                  <div class="text-muted"><span class="nowrap">${item.customerName}</span> • <span class="nowrap">${item.date}</span></div>
                 </div>
               </div>
               <div style="text-align:right;flex-shrink:0;">
-                <div class="font-display tabular" style="font-weight:700;font-size:15px;">${fmt(f.total)}</div>
-                ${canProfit ? `<div class="text-green tabular" style="font-size:11px;">+ ${fmt(f.profit)} profit</div>` : ''}
+                <div class="font-display tabular nowrap" style="font-weight:700;font-size:15px;">${fmt(f.total)}</div>
+                ${canProfit ? `<div class="text-green tabular nowrap" style="font-size:11px;">+ ${fmt(f.profit)} profit</div>` : ''}
               </div>
             </div>
           </div>
@@ -1038,15 +1122,15 @@ function renderStock() {
         const qtyCol = qty <= 0 ? 'text-red' : (qty <= p.minStock ? 'text-amber' : 'text-green');
         return `
           <div class="bx-item-card ${cls}">
-            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
               <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="thumb-sm" loading="lazy" />
-              <div style="min-width:0;">
+              <div style="min-width:0;flex:1;">
                 <div style="display:flex;gap:6px;align-items:center;">
                   <strong style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</strong>
                   ${getStockBadge(qty, p.minStock)}
                 </div>
-                <div class="text-muted">${p.sku} • ${p.brand}</div>
-                <div class="text-muted tabular">${canProfit ? 'Cost ' + fmt(p.purchasePrice) + ' · ' : ''}Sell <strong style="color:var(--text-primary)">${fmt(p.sellingPrice)}</strong></div>
+                <div class="text-muted"><span class="nowrap">${p.sku}</span> • <span class="nowrap">${p.brand}</span></div>
+                <div class="text-muted tabular">${canProfit ? `<span class="nowrap">Cost ${fmt(p.purchasePrice)}</span> · ` : ''}<span class="nowrap">Sell <strong style="color:var(--text-primary)">${fmt(p.sellingPrice)}</strong></span></div>
               </div>
             </div>
             <div style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
@@ -1271,8 +1355,9 @@ function renderBranches() {
               <button class="btn-outline" style="min-height:28px;padding:2px 8px;font-size:11px;" onclick="openEditBranchModal('${b.id}')">Edit</button>
             </div>
             <h3 class="font-display" style="margin:6px 0 2px;font-size:15px;">${b.name}</h3>
-            <div class="text-muted">${b.location} • Mgr: ${b.manager}</div>
-            <div style="margin-top:8px;font-size:12px;">Cash: <strong class="text-green tabular">${fmt(b.cashBalance)}</strong></div>
+            <div class="text-muted">${b.location}</div>
+            <div class="text-muted">Mgr: ${b.manager}</div>
+            <div style="margin-top:8px;font-size:12px;">Cash: <strong class="text-green tabular nowrap">${fmt(b.cashBalance)}</strong></div>
           </div>
         `).join('')}
       </div>
@@ -1293,7 +1378,7 @@ function renderBranches() {
               return `
                 <tr>
                   <td data-label="ID"><span class="badge badge-gold">${t.id}</span></td>
-                  <td data-label="Route">${fromB} → <strong>${toB}</strong></td>
+                  <td data-label="Route"><div class="cell-stack"><span>${fromB}</span><span>→ <strong>${toB}</strong></span></div></td>
                   <td data-label="SKU">${t.sku}</td>
                   <td data-label="Qty" class="tabular">${t.qty}</td>
                   <td data-label="Status"><span class="badge ${t.status==='Received'?'badge-green':'badge-amber'}">${t.status}</span></td>

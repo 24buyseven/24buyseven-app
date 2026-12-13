@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="styles.css?v=7" />
+  <link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body>
   <!-- Auth Gate (Empty inputs + Continue with Google) -->
@@ -37,10 +37,10 @@
 
         <div class="bx-topbar-actions">
           <select id="globalBranchSelect" class="select select-compact" onchange="onBranchChange(this.value)" aria-label="Select Branch"></select>
-          <span class="sync-badge" id="syncBadge" title="Cloud &amp; Offline Sync">
+          <button type="button" class="sync-badge" id="syncBadge" onclick="openSyncStatusModal()" title="Cloud &amp; Offline Sync">
             <span class="dot"></span>
-            <span id="syncTextDesktop">Synced</span>
-          </span>
+            <span id="syncTextDesktop">Live</span>
+          </button>
           <button class="btn-advance" id="advanceMenuBtn" onclick="toggleAdvanceMenu()">
             <span>Advance</span> <span aria-hidden="true">▾</span>
           </button>
@@ -92,9 +92,9 @@
     <div id="modalBody" class="modal-dialog"></div>
   </div>
 
-  <script type="module" src="firebase-sync.js?v=10"></script>
-  <script src="data.js?v=10"></script>
-  <script src="modules.js?v=10"></script>
-  <script src="app.js?v=10"></script>
+  <script type="module" src="firebase-sync.js?v=11"></script>
+  <script src="data.js?v=11"></script>
+  <script src="modules.js?v=11"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

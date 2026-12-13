@@ -219,37 +219,45 @@ function openPrintableInvoice(saleId) {
         <button class="btn-outline" onclick="closeModal()">Close</button>
       </div>
     </div>
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid var(--border);padding-bottom:12px;">
-      <div style="display:flex;gap:10px;align-items:center;">
-        <img src="${st.logo || window.FALLBACK_IMG}" class="thumb-sm" style="width:46px;height:46px;" />
-        <div>
-          <div class="font-display" style="font-size:18px;font-weight:800;">${st.businessName}</div>
-          <div class="text-muted">${st.website} • ${st.adminEmail} • ${st.phone}</div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;border-bottom:1px solid var(--border);padding-bottom:12px;">
+      <div style="display:flex;gap:10px;align-items:center;min-width:0;flex:1;">
+        <img src="${st.logo || window.FALLBACK_IMG}" class="thumb-sm" style="width:42px;height:42px;" />
+        <div style="min-width:0;">
+          <div class="font-display" style="font-size:17px;font-weight:800;">${st.businessName}</div>
+          <div class="text-muted"><span class="nowrap">${st.website}</span> • <span class="nowrap">${st.phone}</span></div>
+          <div class="text-muted" style="word-break:break-word;">${st.adminEmail}</div>
           <div class="text-muted">${br ? br.name + ' (' + br.address + ')' : st.address}</div>
         </div>
       </div>
-      <div style="text-align:right;">
+      <div style="text-align:right;flex-shrink:0;">
         <div class="badge badge-gold">${s.id}</div>
-        <div class="text-muted" style="margin-top:4px;">${s.date} ${s.time}</div>
+        <div class="text-muted nowrap" style="margin-top:4px;display:block;">${s.date} ${s.time}</div>
         <div class="badge ${s.status==='Paid'?'badge-green':'badge-red'}" style="margin-top:4px;">${s.status}</div>
       </div>
     </div>
-    <div style="display:flex;justify-content:space-between;font-size:12px;">
+    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12px;">
       <div><strong>Bill To:</strong> ${s.customerName}</div>
       <div><strong>Channel:</strong> ${s.channel} (${s.method})</div>
     </div>
-    <table class="erp-table">
-      <thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Unit</th><th>Total</th></tr></thead>
+    <table class="invoice-table">
+      <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Unit</th><th class="num">Total</th></tr></thead>
       <tbody>
         ${s.items.map(i => {
           const prod = erp.products.find(p => p.sku === i.sku);
           return `
             <tr>
-              <td><div style="display:flex;align-items:center;gap:8px;"><img src="${prod?.image || window.FALLBACK_IMG}" class="thumb-sm" style="width:28px;height:28px;" /><div><strong>${i.name}</strong><div class="text-muted">${i.brand || ''}</div></div></div></td>
-              <td>${i.sku}</td>
-              <td class="tabular">${i.qty}</td>
-              <td class="tabular">${fmt(i.unitPrice)}</td>
-              <td class="tabular"><strong>${fmt(i.unitPrice * i.qty)}</strong></td>
+              <td>
+                <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                  <img src="${prod?.image || window.FALLBACK_IMG}" class="thumb-sm" style="width:28px;height:28px;" />
+                  <div style="min-width:0;">
+                    <strong style="display:block;line-height:1.25;">${i.name}</strong>
+                    <div class="text-muted" style="font-size:11px;">${i.sku}${i.brand ? ' • ' + i.brand : ''}</div>
+                  </div>
+                </div>
+              </td>
+              <td class="num tabular">${i.qty}</td>
+              <td class="num tabular">${fmt(i.unitPrice)}</td>
+              <td class="num tabular"><strong>${fmt(i.unitPrice * i.qty)}</strong></td>
             </tr>
           `;
         }).join('')}
@@ -290,10 +298,10 @@ window.renderPurchasesModule = function() {
                   <td data-label="Date">${p.date}</td>
                   <td data-label="Supplier"><strong>${p.supplierName}</strong></td>
                   <td data-label="Branch">${br}</td>
-                  <td data-label="Product">${p.productName} <span class="text-muted">(${p.sku})</span></td>
+                  <td data-label="Product"><div class="cell-stack"><span>${p.productName}</span><span class="text-muted nowrap">${p.sku}</span></div></td>
                   <td data-label="Qty" class="tabular">${p.qty}</td>
                   <td data-label="Total" class="tabular"><strong>${fmt(p.totalCost)}</strong></td>
-                  <td data-label="Paid / Due" class="tabular">${fmt(p.amountPaid)} <span class="${due>0?'text-red':'text-muted'}">(Due: ${fmt(due)})</span></td>
+                  <td data-label="Paid / Due" class="tabular"><div class="cell-stack"><span>${fmt(p.amountPaid)}</span><span class="${due>0?'text-red':'text-muted'} nowrap">Due: ${fmt(due)}</span></div></td>
                   <td data-label="Status"><span class="badge ${p.status==='Paid'?'badge-green':'badge-amber'}">${p.status}</span></td>
                   <td class="cell-actions">
                     <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -457,9 +465,9 @@ window.renderCustomersModule = function() {
                 <tr>
                   <td class="cell-main"><strong>${c.name}</strong><div class="text-muted">${c.address}</div></td>
                   <td data-label="Type"><span class="badge ${c.type==='Wholesale'?'badge-gold':''}">${c.type}</span></td>
-                  <td data-label="Contact">${c.email} <span class="text-muted">${c.phone}</span></td>
+                  <td data-label="Contact"><div class="cell-stack"><span>${c.email}</span><span class="text-muted nowrap">${c.phone}</span></div></td>
                   <td data-label="MOQ" class="tabular">${c.minOrderQty || 1}</td>
-                  <td data-label="Purchases" class="tabular"><strong>${fmt(total)}</strong> (${orders.length})</td>
+                  <td data-label="Purchases" class="tabular"><div class="cell-stack"><strong>${fmt(total)}</strong><span class="text-muted">${orders.length} order${orders.length===1?'':'s'}</span></div></td>
                   <td data-label="Balance" class="tabular ${due>0?'text-red':'text-green'}"><strong>${fmt(due)}</strong></td>
                   <td class="cell-actions"><button class="btn-outline" style="padding:5px 10px;font-size:11px;" onclick="openEditCustomerModal('${c.id}')">Edit</button></td>
                 </tr>
@@ -565,7 +573,7 @@ window.renderInvestorsModule = function() {
               const bal = inv.initialCapital + inv.contributions - inv.withdrawals + inv.profitDistributed;
               return `
                 <tr>
-                  <td class="cell-main"><strong>${inv.name}</strong><div class="text-muted">${inv.email} • ${inv.contact}</div></td>
+                  <td class="cell-main"><strong>${inv.name}</strong><div class="text-muted">${inv.email}</div><div class="text-muted nowrap">${inv.contact}</div></td>
                   <td data-label="Share" class="tabular"><span class="badge badge-gold">${inv.sharePct}%</span></td>
                   <td data-label="Initial" class="tabular">${fmt(inv.initialCapital)}</td>
                   <td data-label="Added" class="tabular text-green">+ ${fmt(inv.contributions)}</td>
@@ -771,7 +779,7 @@ window.renderUsersModule = function() {
             ${erp.users.map(u => `
               <tr>
                 <td class="cell-main"><strong>${u.name}</strong></td>
-                <td data-label="Contact">${u.email} <span class="text-muted">${u.phone}</span></td>
+                <td data-label="Contact"><div class="cell-stack"><span>${u.email}</span><span class="text-muted nowrap">${u.phone}</span></div></td>
                 <td data-label="Role"><span class="badge badge-gold">${window.ROLE_META[u.role]?.label || u.role}</span></td>
                 <td data-label="Branch">${u.branchId === 'ALL' ? 'All Branches' : (erp.branches.find(b => b.id === u.branchId)?.name || u.branchId)}</td>
                 <td data-label="Status"><span class="badge ${u.status==='Active'?'badge-green':'badge-red'}">${u.status}</span></td>

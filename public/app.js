@@ -809,28 +809,39 @@ function renderSales() {
 
         <button class="btn-primary w-full" onclick="submitQuickSale()">SOLD</button>
       ` : `
-        <div>
-          <label class="field-label" for="expCat">Expense Category</label>
-          <select id="expCat" class="select">
-            <option>Stall / Table Rental</option><option>Packaging</option><option>Marketing &amp; Advertising</option>
-            <option>Delivery Charges</option><option>Transportation</option><option>Employee Payments</option><option>Storage</option>
-          </select>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <div class="font-display" style="font-size:15px;font-weight:700;">Expense details</div>
+            <div class="text-muted" style="font-size:11px;">Tap the date to back-date.</div>
+          </div>
+          <input id="expDate" class="input" type="date" value="${todayDate()}" style="width:auto;min-height:34px;padding:4px 10px;font-size:12px;border-radius:999px;" aria-label="Expense Date" />
         </div>
+
         <div>
-          <label class="field-label" for="expDesc">Description</label>
-          <input id="expDesc" class="input" placeholder="e.g. Branded gift boxes" />
+          <label class="field-label" for="expDesc">Description (what was this for?)</label>
+          <input id="expDesc" class="input" placeholder="Description (what was this for?)" />
         </div>
+
+        <div>
+          <label class="field-label" for="expAmt">Amount (${erp.settings.currency})</label>
+          <input id="expAmt" class="input tabular" type="number" step="0.1" placeholder="0.0" />
+        </div>
+
         <div class="grid-2">
           <div>
-            <label class="field-label" for="expAmt">Amount (${erp.settings.currency})</label>
-            <input id="expAmt" class="input tabular" type="number" placeholder="0.0" />
+            <label class="field-label" for="expCat">Category</label>
+            <select id="expCat" class="select">
+              <option>Stall / Table Rental</option><option>Packaging</option><option>Marketing &amp; Advertising</option>
+              <option>Delivery Charges</option><option>Transportation</option><option>Employee Payments</option><option>Storage</option>
+            </select>
           </div>
           <div>
             <label class="field-label" for="expBranch">Branch</label>
             <select id="expBranch" class="select">${erp.branches.map(b => `<option value="${b.id}" ${b.id===defaultBr?'selected':''}>${b.name}</option>`).join('')}</select>
           </div>
         </div>
-        <button class="btn-primary w-full" style="background:var(--red);color:#fff;" onclick="submitQuickExpense()">SAVE EXPENSE</button>
+
+        <button class="btn-primary w-full" style="background:var(--red);color:#fff;" onclick="submitQuickExpense()">ADD EXPENSE</button>
       `}
     </div>
 
@@ -951,9 +962,10 @@ function submitQuickExpense() {
   const category = document.getElementById('expCat').value;
   const description = document.getElementById('expDesc').value.trim() || category;
   const amount = parseFloat(document.getElementById('expAmt').value) || 0;
+  const expDate = (document.getElementById('expDate')?.value || todayDate()) + ' ' + new Date().toTimeString().slice(0, 5);
   if (amount <= 0) { showToast('Enter a valid amount'); return; }
   const id = 'EXP-' + String(101 + erp.expenses.length);
-  erp.expenses.unshift({ id, date: nowStr(), branchId, category, description, amount, method: 'Cash', recordedBy: currentUser().name });
+  erp.expenses.unshift({ id, date: expDate, branchId, category, description, amount, method: 'Cash', recordedBy: currentUser().name });
   const br = erp.branches.find(b => b.id === branchId);
   if (br) br.cashBalance = Number(br.cashBalance || 0) - amount;
   erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Expense', amount: -amount, person: currentUser().name, holder: br ? br.name : branchId, branchId, note: description });

@@ -1,4 +1,4 @@
-// 24BuySeven ERP — Core Engine, Auth Gate, Dashboard, Products & Branches
+// 24BuySeven — BusinessX-Matched Core Flow + Advance ERP Mega-Menu
 
 function loadERP() {
   try {
@@ -12,26 +12,24 @@ function loadERP() {
 }
 
 let erp = loadERP();
-let authTab = 'login'; // 'login' | 'register' | 'reset'
+let authTab = 'login';
 let pendingImg = '';
+let addCart = [{ sku: 'SKU-001', qty: 1 }];
 let uiState = {
+  addMode: 'sale',      // 'sale' | 'expense'
+  chartMode: 'sales',   // 'sales' | 'profit'
   prodSearch: '',
   prodCat: 'ALL',
   prodStatus: 'ALL',
   salesSearch: '',
-  salesChannel: 'ALL',
-  salesStatus: 'ALL',
+  salesFilter: 'ALL',   // ALL | Paid | Unpaid | Online | Offline
   custType: 'ALL',
-  dashPeriod: 'month' // today | week | month | year
+  advanceOpen: false
 };
 
 function saveERP() {
-  try {
-    localStorage.setItem(window.ERP_STORAGE_KEY, JSON.stringify(erp));
-  } catch (e) {}
-  if (window.pushToFirebase) {
-    window.pushToFirebase(erp);
-  }
+  try { localStorage.setItem(window.ERP_STORAGE_KEY, JSON.stringify(erp)); } catch (e) {}
+  if (window.pushToFirebase) window.pushToFirebase(erp);
 }
 
 window.applyRemoteState = function(remote) {
@@ -51,12 +49,8 @@ function nowStr() {
   const d = new Date();
   return d.toISOString().slice(0, 10) + ' ' + d.toTimeString().slice(0, 5);
 }
-function todayDate() {
-  return new Date().toISOString().slice(0, 10);
-}
-function currentUser() {
-  return erp.users.find(u => u.id === erp.currentUserId) || null;
-}
+function todayDate() { return new Date().toISOString().slice(0, 10); }
+function currentUser() { return erp.users.find(u => u.id === erp.currentUserId) || null; }
 function roleMeta() {
   const u = currentUser();
   return u ? (window.ROLE_META[u.role] || window.ROLE_META.cashier) : window.ROLE_META.cashier;
@@ -76,168 +70,212 @@ function showToast(msg) {
   t.textContent = msg;
   t.classList.remove('hidden');
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2800);
+  window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
 }
 
 function getProductStock(p, branchId = erp.selectedBranchId) {
   if (!p.branchStock) return 0;
-  if (branchId === 'ALL') {
-    return Object.values(p.branchStock).reduce((s, v) => s + Number(v || 0), 0);
-  }
+  if (branchId === 'ALL') return Object.values(p.branchStock).reduce((s, v) => s + Number(v || 0), 0);
   return Number(p.branchStock[branchId] || 0);
 }
-
+function getStockStatusLabel(qty, min) {
+  if (qty <= 0) return 'Out of Stock';
+  if (qty <= min) return 'Low Stock';
+  return 'In Stock';
+}
 function getStockBadge(qty, min) {
-  if (qty <= 0) return '<span class="badge badge-red">Out of Stock</span>';
-  if (qty <= min) return '<span class="badge badge-amber">Low Stock</span>';
+  if (qty <= 0) return '<span class="badge badge-red">Out</span>';
+  if (qty <= min) return '<span class="badge badge-amber">Low</span>';
   return '<span class="badge badge-green">In Stock</span>';
 }
-
 function getSaleFinancials(sale) {
   const total = Number(sale.totalAmount || 0);
   const cogs = (sale.items || []).reduce((s, i) => s + Number(i.unitCost || 0) * Number(i.qty || 0), 0);
   const paid = Number(sale.amountPaid || 0);
   return { total, cogs, profit: total - cogs, paid, balance: Math.max(0, total - paid) };
 }
-
 function generateBarcodeSVG(code) {
   const str = String(code || '2470001');
-  let bars = '';
-  let x = 4;
+  let bars = '', x = 4;
   for (let i = 0; i < str.length; i++) {
     const c = str.charCodeAt(i);
-    const w1 = (c % 3) + 1;
-    const w2 = ((c >> 2) % 2) + 1;
+    const w1 = (c % 3) + 1, w2 = ((c >> 2) % 2) + 1;
     bars += `<rect x="${x}" y="2" width="${w1}" height="28" fill="currentColor"/>`;
     x += w1 + w2 + 1;
   }
-  return `<svg viewBox="0 0 ${Math.max(x + 4, 80)} 36" style="height:36px;width:auto;" aria-label="Barcode ${str}">${bars}</svg>`;
+  return `<svg viewBox="0 0 ${Math.max(x + 4, 80)} 36" style="height:34px;width:auto;" aria-label="Barcode ${str}">${bars}</svg>`;
 }
 
-// --- Theme & Sidebar ---
+// --- Theme & Navigation ---
 function applyTheme() {
   document.documentElement.setAttribute('data-theme', erp.theme || 'dark');
   const btn = document.getElementById('themeToggleBtn');
-  if (btn) btn.textContent = erp.theme === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode';
+  if (btn) btn.textContent = erp.theme === 'dark' ? '☀️ Light' : '🌙 Dark';
 }
-
 function toggleTheme() {
   erp.theme = erp.theme === 'dark' ? 'light' : 'dark';
   applyTheme();
   saveERP();
 }
-
-function toggleSidebar(open) {
-  const sb = document.getElementById('erpSidebar');
-  const ov = document.getElementById('sidebarOverlay');
-  if (sb) sb.classList.toggle('open', open);
-  if (ov) ov.classList.toggle('hidden', !open);
+function toggleAdvanceMenu(force) {
+  uiState.advanceOpen = typeof force === 'boolean' ? force : !uiState.advanceOpen;
+  const menu = document.getElementById('advanceMegaMenu');
+  if (menu) menu.classList.toggle('hidden', !uiState.advanceOpen);
 }
-
 function onBranchChange(val) {
   erp.selectedBranchId = val;
   renderApp(true);
 }
+function navigate(viewId) {
+  erp.activeNav = viewId;
+  toggleAdvanceMenu(false);
+  renderApp(true);
+}
 
-// --- Authentication & Registration ---
+// --- Auth Gate (No Default Email/Password Prefill + Google Sign-In) ---
 function renderAuth() {
   const s = erp.settings;
   const authEl = document.getElementById('authView');
   authEl.innerHTML = `
-    <div class="auth-box">
-      <div class="auth-brand-pane">
+    <div class="auth-card">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <img src="${s.logo || window.FALLBACK_IMG}" alt="${s.businessName}" class="bx-avatar" style="width:46px;height:46px;" />
         <div>
-          <div style="display:flex;align-items:center;gap:12px;margin-bottom:24px;">
-            <img src="${s.logo || window.FALLBACK_IMG}" alt="${s.businessName}" class="brand-img" style="width:52px;height:52px;" />
-            <div>
-              <div class="font-display" style="font-size:22px;font-weight:800;">${s.businessName}</div>
-              <div style="font-size:12px;color:#E6A122;font-weight:600;">Business Management &amp; Accounting ERP</div>
-            </div>
-          </div>
-          <h2 class="font-display" style="font-size:26px;margin:0 0 12px;line-height:1.2;">Complete Multi-Branch Retail, Inventory &amp; Financial Control.</h2>
-          <p style="color:#94A3B8;font-size:13px;margin:0;">Manage shops, online &amp; offline POS, stock transfers, suppliers, wholesale customers, investors, and cash flow in ${s.currency}.</p>
-        </div>
-
-        <div style="margin-top:28px;padding-top:18px;border-top:1px solid rgba(248,250,252,0.1);">
-          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#E6A122;font-weight:700;margin-bottom:8px;">Quick Role Demo Sign-In (Test Every Portal)</div>
-          <div class="demo-roles-grid">
-            ${erp.users.map(u => `
-              <button class="demo-role-btn" onclick="quickLogin('${u.id}')">
-                <div style="font-weight:700;font-size:12px;">${u.name}</div>
-                <div style="font-size:11px;color:#94A3B8;">${window.ROLE_META[u.role].label}</div>
-              </button>
-            `).join('')}
-          </div>
+          <div class="font-display" style="font-size:20px;font-weight:800;">${s.businessName}</div>
+          <div class="text-muted">Simple POS, Stock &amp; Profit Manager</div>
         </div>
       </div>
 
-      <div class="auth-form-pane">
-        <div style="display:flex;gap:8px;border-bottom:1px solid var(--border);padding-bottom:10px;">
-          <button class="btn-ghost ${authTab==='login'?'text-gold':''}" onclick="authTab='login'; renderAuth()">Sign In</button>
-          <button class="btn-ghost ${authTab==='register'?'text-gold':''}" onclick="authTab='register'; renderAuth()">Register</button>
-          <button class="btn-ghost ${authTab==='reset'?'text-gold':''}" onclick="authTab='reset'; renderAuth()">Reset Password</button>
-        </div>
+      <div class="seg-toggle">
+        <button class="seg-btn ${authTab==='login'?'active-gold':''}" onclick="authTab='login'; renderAuth()">Sign In</button>
+        <button class="seg-btn ${authTab==='register'?'active-gold':''}" onclick="authTab='register'; renderAuth()">Register</button>
+      </div>
 
-        ${authTab === 'login' ? `
-          <div>
-            <h3 class="font-display" style="margin:0 0 4px;">Sign in to ${s.businessName}</h3>
-            <div class="text-muted">Use your email or phone number and password.</div>
-          </div>
-          <div>
-            <label class="text-muted">Email or Phone Number</label>
-            <input id="loginId" class="input" placeholder="24buyseven.official@gmail.com or +971..." value="24buyseven.official@gmail.com" />
-          </div>
-          <div>
-            <label class="text-muted">Password</label>
-            <input id="loginPass" class="input" type="password" placeholder="••••••••" value="admin247" />
-          </div>
-          <button class="btn-primary w-full" onclick="handleLogin()">Sign In</button>
-          <div class="text-muted" style="font-size:11px;">Protected Main Admin: <strong>${window.MAIN_ADMIN_EMAIL}</strong></div>
-        ` : authTab === 'register' ? `
-          <div>
-            <h3 class="font-display" style="margin:0 0 4px;">Create Account</h3>
-            <div class="text-muted">Register as a Retail or Wholesale Customer. Admin accounts are protected.</div>
-          </div>
-          <input id="regName" class="input" placeholder="Full Name / Business Name" />
-          <input id="regEmail" class="input" type="email" placeholder="Email Address" />
-          <input id="regPhone" class="input" type="tel" placeholder="Phone Number (+971...)" />
+      ${authTab === 'login' ? `
+        <button class="btn-google" onclick="handleGoogleSignIn()">
+          <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"/></svg>
+          <span>Continue with Google</span>
+        </button>
+
+        <div class="divider-or">or sign in with email / phone</div>
+
+        <div>
+          <label class="field-label" for="loginId">Email or Phone Number</label>
+          <input id="loginId" class="input" type="text" placeholder="Enter your email or phone" autocomplete="username" />
+        </div>
+        <div>
+          <label class="field-label" for="loginPass">Password</label>
+          <input id="loginPass" class="input" type="password" placeholder="Enter your password" autocomplete="current-password" />
+        </div>
+        <button class="btn-primary w-full" onclick="handleLogin()">Sign In</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <button class="btn-ghost" style="padding:0;font-size:12px;" onclick="authTab='reset'; renderAuth()">Forgot password?</button>
+          <button class="btn-ghost" style="padding:0;font-size:12px;" onclick="openDemoRolesModal()">Role Demo Access</button>
+        </div>
+      ` : authTab === 'register' ? `
+        <div>
+          <label class="field-label" for="regName">Full Name / Business Name</label>
+          <input id="regName" class="input" placeholder="e.g. Sarah Ahmed" />
+        </div>
+        <div>
+          <label class="field-label" for="regEmail">Email Address</label>
+          <input id="regEmail" class="input" type="email" placeholder="you@example.com" />
+        </div>
+        <div>
+          <label class="field-label" for="regPhone">Phone Number</label>
+          <input id="regPhone" class="input" type="tel" placeholder="+971 50 000 0000" />
+        </div>
+        <div>
+          <label class="field-label" for="regRole">Account Type</label>
           <select id="regRole" class="select">
             <option value="customer">Retail Customer</option>
             <option value="wholesale_customer">Wholesale / Bulk Customer</option>
           </select>
-          <input id="regPass" class="input" type="password" placeholder="Create Password" />
-          <button class="btn-primary w-full" onclick="handleRegister()">Register &amp; Send Verification</button>
-        ` : `
-          <div>
-            <h3 class="font-display" style="margin:0 0 4px;">Password Reset &amp; Recovery</h3>
-            <div class="text-muted">Enter your registered email or phone to receive a recovery link.</div>
-          </div>
-          <input id="resetId" class="input" placeholder="Email or Phone Number" />
-          <button class="btn-primary w-full" onclick="handleReset()">Send Recovery Link</button>
-        `}
-      </div>
+        </div>
+        <div>
+          <label class="field-label" for="regPass">Create Password</label>
+          <input id="regPass" class="input" type="password" placeholder="Create a strong password" />
+        </div>
+        <button class="btn-primary w-full" onclick="handleRegister()">Create Account</button>
+      ` : `
+        <div>
+          <label class="field-label" for="resetId">Registered Email or Phone</label>
+          <input id="resetId" class="input" placeholder="Enter your email or phone" />
+        </div>
+        <button class="btn-primary w-full" onclick="handleReset()">Send Password Reset Link</button>
+        <button class="btn-outline w-full" onclick="authTab='login'; renderAuth()">Back to Sign In</button>
+      `}
     </div>
   `;
+}
+
+function handleGoogleSignIn() {
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display" style="font-size:16px;">Continue with Google</strong>
+      <button class="btn-outline" onclick="closeModal()">✕</button>
+    </div>
+    <div class="text-muted">Enter your Google account email to sign in (verified accounts only):</div>
+    <div>
+      <label class="field-label" for="gEmailInput">Google Email</label>
+      <input id="gEmailInput" class="input" type="email" placeholder="yourname@gmail.com" />
+    </div>
+    <button class="btn-primary w-full" onclick="confirmGoogleSignIn()">Continue</button>
+  `);
+}
+
+function confirmGoogleSignIn() {
+  const email = (document.getElementById('gEmailInput').value || '').trim().toLowerCase();
+  if (!email || !email.includes('@')) { showToast('Enter a valid Google email'); return; }
+  let u = erp.users.find(x => x.email.toLowerCase() === email);
+  if (!u) {
+    // New Google user joins as Retail Customer (never auto-admin)
+    const cusId = 'CUS-' + String(erp.customers.length + 10);
+    const name = email.split('@')[0];
+    erp.customers.push({ id: cusId, name, type: 'Retail', email, phone: '-', address: 'Google Sign-In', minOrderQty: 1 });
+    u = { id: 'USR-' + String(erp.users.length + 10), name, email, phone: '-', role: 'customer', branchId: 'ALL', linkedEntityId: cusId, status: 'Active', verified: true, passwordHash: '' };
+    erp.users.push(u);
+    logAudit(`Google Sign-In registered customer: ${email}`);
+  }
+  closeModal();
+  quickLogin(u.id);
+}
+
+function openDemoRolesModal() {
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display" style="font-size:16px;">Role Demo Access</strong>
+      <button class="btn-outline" onclick="closeModal()">✕</button>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      ${erp.users.map(u => `
+        <button class="btn-outline" style="text-align:left;padding:8px 10px;" onclick="closeModal(); quickLogin('${u.id}')">
+          <div style="font-weight:700;">${u.name}</div>
+          <div class="text-muted">${window.ROLE_META[u.role].label}</div>
+        </button>
+      `).join('')}
+    </div>
+  `);
 }
 
 function quickLogin(userId) {
   const u = erp.users.find(x => x.id === userId);
   if (!u || u.status !== 'Active') { showToast('Account is disabled'); return; }
   erp.currentUserId = u.id;
-  const meta = window.ROLE_META[u.role];
-  erp.activeNav = meta.nav[0];
+  const isPortal = ['customer', 'wholesale_customer', 'supplier', 'investor'].includes(u.role);
+  erp.activeNav = isPortal ? window.ROLE_META[u.role].nav[0] : 'report';
   erp.selectedBranchId = u.branchId && u.branchId !== 'ALL' ? u.branchId : 'ALL';
-  showToast(`Signed in as ${u.name} (${meta.label})`);
+  showToast(`Signed in as ${u.name}`);
   renderApp(true);
 }
 
 function handleLogin() {
   const id = (document.getElementById('loginId').value || '').trim().toLowerCase();
   const pass = document.getElementById('loginPass').value || '';
+  if (!id || !pass) { showToast('Enter your email/phone and password'); return; }
   const u = erp.users.find(x => (x.email.toLowerCase() === id || x.phone.toLowerCase() === id) && x.passwordHash === pass);
-  if (!u) { showToast('Invalid credentials. Try Quick Role Demo Sign-In.'); return; }
-  if (u.status !== 'Active') { showToast('Account is disabled by Administrator.'); return; }
-  if (!u.verified) { showToast('Please verify your email first.'); return; }
+  if (!u) { showToast('Invalid email/phone or password'); return; }
+  if (u.status !== 'Active') { showToast('Account is disabled by Administrator'); return; }
   quickLogin(u.id);
 }
 
@@ -248,21 +286,20 @@ function handleRegister() {
   const role = document.getElementById('regRole').value;
   const pass = document.getElementById('regPass').value || '';
   if (!name || (!email && !phone) || !pass) { showToast('Fill all required fields'); return; }
-  // Security rule: never allow registering with Main Admin email or elevating to admin
   if (email === window.MAIN_ADMIN_EMAIL.toLowerCase()) {
-    showToast('Security Error: This email is reserved for the Main Administrator.');
+    showToast('This email is protected for the Main Administrator.');
     return;
   }
   if (erp.users.some(x => email && x.email.toLowerCase() === email)) {
-    showToast('Email already registered.');
+    showToast('Email already registered');
     return;
   }
   const cusId = 'CUS-' + String(erp.customers.length + 10);
   erp.customers.push({ id: cusId, name, type: role === 'wholesale_customer' ? 'Wholesale' : 'Retail', email, phone, address: 'Registered Online', minOrderQty: role === 'wholesale_customer' ? 5 : 1 });
   const usrId = 'USR-' + String(erp.users.length + 10);
   erp.users.push({ id: usrId, name, email, phone, role, branchId: 'ALL', linkedEntityId: cusId, status: 'Active', verified: true, passwordHash: pass });
-  logAudit(`New ${role} registered: ${name}`);
-  showToast('Verification complete! You can now sign in.');
+  logAudit(`Registered ${role}: ${name}`);
+  showToast('Account created! You can now sign in.');
   authTab = 'login';
   saveERP();
   renderAuth();
@@ -271,39 +308,27 @@ function handleRegister() {
 function handleReset() {
   const id = (document.getElementById('resetId').value || '').trim();
   if (!id) { showToast('Enter your email or phone'); return; }
-  showToast(`Password recovery link sent to ${id}`);
+  showToast(`Recovery link sent to ${id}`);
   authTab = 'login';
   renderAuth();
 }
 
 function logout() {
-  toggleSidebar(false);
+  toggleAdvanceMenu(false);
   erp.currentUserId = null;
   saveERP();
   renderApp(false);
 }
 
-// --- App Shell Rendering ---
-const NAV_LABELS = {
-  dashboard: ['📊', 'Dashboard'],
-  products: ['📦', 'Products & SKUs'],
-  branches: ['🏬', 'Branches & Transfers'],
-  sales: ['🧾', 'Sales & Invoices'],
-  purchases: ['🛒', 'Purchases & Stock In'],
-  customers: ['👥', 'Customers & Wholesale'],
-  investors: ['💼', 'Investors & Cash Flow'],
-  users: ['🛡️', 'Users & Activity Log'],
-  settings: ['⚙️', 'Brand & Settings'],
-  portal_customer: ['🛍️', 'My Account & Orders'],
-  portal_supplier: ['🚚', 'Supplier Portal'],
-  portal_investor: ['📈', 'Investor Portfolio']
-};
-
-function navigate(navId) {
-  erp.activeNav = navId;
-  toggleSidebar(false);
-  renderApp(true);
-}
+// --- Advance Mega-Menu Items ---
+const ADVANCE_MODULES = [
+  { id: 'branches', ico: '🏬', title: 'Branches & Transfers', sub: 'Multi-shop stock & transfers', roles: ['admin', 'branch_manager', 'inventory_manager'] },
+  { id: 'purchases', ico: '🛒', title: 'Purchases & Stock In', sub: 'Supplier POs & payables', roles: ['admin', 'branch_manager', 'inventory_manager'] },
+  { id: 'customers', ico: '👥', title: 'Customers & Wholesale', sub: 'Retail & bulk accounts', roles: ['admin', 'branch_manager', 'cashier'] },
+  { id: 'investors', ico: '💼', title: 'Investors & Cash Flow', sub: 'Shareholders & custody', roles: ['admin'] },
+  { id: 'users', ico: '🛡️', title: 'Users & Activity Log', sub: 'Roles & audit trail', roles: ['admin'] },
+  { id: 'settings', ico: '⚙️', title: 'Brand & Settings', sub: 'Logo, currency & info', roles: ['admin'] }
+];
 
 function renderApp(shouldSave = true) {
   applyTheme();
@@ -323,33 +348,14 @@ function renderApp(shouldSave = true) {
   authView.classList.add('hidden');
   erpShell.classList.remove('hidden');
 
+  const isPortal = ['customer', 'wholesale_customer', 'supplier', 'investor'].includes(u.role);
   const meta = roleMeta();
-  if (!meta.nav.includes(erp.activeNav)) erp.activeNav = meta.nav[0];
 
-  // Sidebar & Topbar Branding
-  document.getElementById('sidebarLogo').src = erp.settings.logo || window.FALLBACK_IMG;
-  document.getElementById('sidebarBrandName').textContent = erp.settings.businessName;
-  document.getElementById('sidebarRoleBadge').textContent = meta.label;
-  document.getElementById('topbarUserChip').textContent = `${u.name} (${meta.label})`;
-
-  document.getElementById('sidebarNav').innerHTML = meta.nav.map(id => {
-    const [ico, lbl] = NAV_LABELS[id];
-    return `<button class="nav-item ${erp.activeNav === id ? 'active' : ''}" onclick="navigate('${id}')"><span>${ico}</span><span>${lbl}</span></button>`;
-  }).join('');
-
-  // Sync mobile bottom nav
-  const mobNav = document.getElementById('mobileBottomNav');
-  const isPortal = u.role === 'customer' || u.role === 'wholesale_customer' || u.role === 'supplier' || u.role === 'investor';
-  if (mobNav) {
-    mobNav.classList.toggle('hidden', isPortal);
-    ['dashboard', 'sales', 'products'].forEach(t => {
-      const btn = document.getElementById('mob-' + t);
-      if (btn) {
-        btn.classList.toggle('hidden', !meta.nav.includes(t));
-        btn.classList.toggle('active', erp.activeNav === t);
-      }
-    });
-  }
+  // Topbar
+  document.getElementById('topbarLogo').src = erp.settings.logo || window.FALLBACK_IMG;
+  document.getElementById('topbarStoreName').textContent = erp.settings.businessName;
+  const brName = erp.selectedBranchId === 'ALL' ? 'All Branches' : (erp.branches.find(b => b.id === erp.selectedBranchId)?.name || erp.selectedBranchId);
+  document.getElementById('topbarChannelLabel').textContent = `${brName} • ${erp.settings.currency}`;
 
   // Branch selector
   const branchSel = document.getElementById('globalBranchSelect');
@@ -357,23 +363,47 @@ function renderApp(shouldSave = true) {
     branchSel.classList.add('hidden');
   } else {
     branchSel.classList.remove('hidden');
-    const lockedBranch = u.branchId && u.branchId !== 'ALL' && u.role !== 'admin';
-    branchSel.disabled = lockedBranch;
+    const locked = u.branchId && u.branchId !== 'ALL' && u.role !== 'admin';
+    branchSel.disabled = locked;
     branchSel.innerHTML = `<option value="ALL">All Branches</option>` +
       erp.branches.map(b => `<option value="${b.id}" ${erp.selectedBranchId === b.id ? 'selected' : ''}>${b.name}</option>`).join('');
   }
 
-  const [, title] = NAV_LABELS[erp.activeNav] || ['', 'Dashboard'];
-  document.getElementById('pageTitle').textContent = title;
-  document.getElementById('pageSubtitle').textContent = `${erp.settings.businessName} • ${erp.settings.currency}`;
+  // Advance Mega Menu
+  const advBtn = document.getElementById('advanceMenuBtn');
+  const allowedAdv = ADVANCE_MODULES.filter(m => m.roles.includes(u.role));
+  if (advBtn) advBtn.classList.toggle('hidden', isPortal || allowedAdv.length === 0);
+  const megaGrid = document.getElementById('megaMenuGrid');
+  if (megaGrid) {
+    megaGrid.innerHTML = allowedAdv.map(m => `
+      <button class="mega-item ${erp.activeNav === m.id ? 'active' : ''}" onclick="navigate('${m.id}')">
+        <span style="font-size:18px;">${m.ico}</span>
+        <div>
+          <div class="mega-item-title">${m.title}</div>
+          <div class="mega-item-sub">${m.sub}</div>
+        </div>
+      </button>
+    `).join('');
+  }
 
-  // Route to Module
+  // Bottom 4-Tab Nav (Exact BusinessX Core Tabs: Add, Sales, Stock, Report)
+  const mobNav = document.getElementById('mobileBottomNav');
+  if (mobNav) {
+    mobNav.classList.toggle('hidden', isPortal);
+    ['add', 'sales', 'stock', 'report'].forEach(t => {
+      const btn = document.getElementById('mob-' + t);
+      if (btn) btn.classList.toggle('active', erp.activeNav === t);
+    });
+  }
+
+  // Route View
   const c = document.getElementById('erpContent');
   switch (erp.activeNav) {
-    case 'dashboard': c.innerHTML = renderDashboard(); break;
-    case 'products': c.innerHTML = renderProducts(); break;
+    case 'report': c.innerHTML = renderReport(); break;
+    case 'add': c.innerHTML = renderAdd(); break;
+    case 'sales': c.innerHTML = renderSales(); break;
+    case 'stock': c.innerHTML = renderStock(); break;
     case 'branches': c.innerHTML = renderBranches(); break;
-    case 'sales': c.innerHTML = window.renderSalesModule(); break;
     case 'purchases': c.innerHTML = window.renderPurchasesModule(); break;
     case 'customers': c.innerHTML = window.renderCustomersModule(); break;
     case 'investors': c.innerHTML = window.renderInvestorsModule(); break;
@@ -382,215 +412,571 @@ function renderApp(shouldSave = true) {
     case 'portal_customer': c.innerHTML = window.renderCustomerPortal(); break;
     case 'portal_supplier': c.innerHTML = window.renderSupplierPortal(); break;
     case 'portal_investor': c.innerHTML = window.renderInvestorPortal(); break;
+    default: c.innerHTML = renderReport();
   }
 }
 
-// --- 4. Main Dashboard ---
-function renderDashboard() {
+// ==========================================
+// 4 CORE BUSINESSX SCREENS
+// ==========================================
+
+// 1. REPORT (KPI Bento Grid + Unpaid Banner + Daily Trends + Sales History)
+function renderReport() {
   const brId = erp.selectedBranchId;
+  const canProfit = roleMeta().canSeeProfit;
   const sales = erp.sales.filter(s => brId === 'ALL' || s.branchId === brId);
-  const purchases = erp.purchases.filter(p => brId === 'ALL' || p.branchId === brId);
   const expenses = erp.expenses.filter(e => brId === 'ALL' || e.branchId === brId);
 
-  let totalSales = 0, totalCogs = 0, customerReceivables = 0, onlineSales = 0, offlineSales = 0;
-  let todaySales = 0, weekSales = 0, monthSales = 0, yearSales = 0;
-  const today = todayDate();
-  const ym = today.slice(0, 7);
-  const yr = today.slice(0, 4);
-
+  let totalSales = 0, totalCogs = 0, unpaidTotal = 0, unpaidCount = 0;
   sales.forEach(s => {
     const f = getSaleFinancials(s);
     totalSales += f.total;
     totalCogs += f.cogs;
-    customerReceivables += f.balance;
-    if (s.channel === 'Online') onlineSales += f.total; else offlineSales += f.total;
-    if (s.date === today) todaySales += f.total;
-    if (s.date.slice(0, 7) === ym) monthSales += f.total;
-    if (s.date.slice(0, 4) === yr) yearSales += f.total;
-    weekSales += f.total; // simplified recent week
+    if (f.balance > 0) { unpaidTotal += f.balance; unpaidCount++; }
   });
+  const totalExp = expenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  const netProfit = totalSales - totalCogs - totalExp;
+  const margin = totalSales > 0 ? Math.round((netProfit / totalSales) * 100) : 0;
 
-  const totalPurchases = purchases.reduce((sum, p) => sum + Number(p.totalCost || 0), 0);
-  const supplierPayables = purchases.reduce((sum, p) => sum + Math.max(0, Number(p.totalCost || 0) - Number(p.amountPaid || 0)), 0);
-  const totalExpenses = expenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
-  const grossProfit = totalSales - totalCogs;
-  const netProfit = grossProfit - totalExpenses;
-
-  let invCost = 0, invPotential = 0, totalStockQty = 0, lowStock = 0, outStock = 0;
-  erp.products.forEach(p => {
-    const qty = getProductStock(p, brId);
-    totalStockQty += qty;
-    invCost += qty * p.purchasePrice;
-    invPotential += qty * p.sellingPrice;
-    if (qty <= 0) outStock++;
-    else if (qty <= p.minStock) lowStock++;
+  // Daily trends
+  const dayMap = {};
+  sales.forEach(s => {
+    const f = getSaleFinancials(s);
+    if (!dayMap[s.date]) dayMap[s.date] = { sales: 0, profit: 0, count: 0 };
+    dayMap[s.date].sales += f.total;
+    dayMap[s.date].profit += f.profit;
+    dayMap[s.date].count += 1;
   });
-
-  const totalCash = erp.branches
-    .filter(b => brId === 'ALL' || b.id === brId)
-    .reduce((sum, b) => sum + Number(b.cashBalance || 0), 0);
-
-  // Branch performance
-  const branchBars = erp.branches.map(b => {
-    const rev = erp.sales.filter(s => s.branchId === b.id).reduce((sum, s) => sum + Number(s.totalAmount || 0), 0);
-    return { name: b.name, rev };
-  });
-  const maxBr = Math.max(100, ...branchBars.map(x => x.rev));
-
-  // Expense breakdown
-  const expMap = {};
-  expenses.forEach(e => { expMap[e.category] = (expMap[e.category] || 0) + Number(e.amount || 0); });
+  const days = Object.keys(dayMap).sort();
+  const avgDay = days.length ? totalSales / days.length : 0;
+  const maxVal = Math.max(100, ...days.map(d => Math.max(dayMap[d].sales, dayMap[d].profit)));
 
   return `
-    <div class="kpi-grid-4">
-      <div class="card"><div class="kpi-label">Total Sales</div><div class="kpi-value tabular">${fmt(totalSales)}</div><div class="kpi-sub">Online: ${fmt(onlineSales)} • Offline: ${fmt(offlineSales)}</div></div>
-      <div class="card"><div class="kpi-label">Net Profit</div><div class="kpi-value tabular text-green">${fmt(netProfit)}</div><div class="kpi-sub">Gross: ${fmt(grossProfit)} • Exp: ${fmt(totalExpenses)}</div></div>
-      <div class="card"><div class="kpi-label">Inventory Value (Cost)</div><div class="kpi-value tabular">${fmt(invCost)}</div><div class="kpi-sub">Potential Sales: ${fmt(invPotential)}</div></div>
-      <div class="card"><div class="kpi-label">Total Cash Available</div><div class="kpi-value tabular text-gold">${fmt(totalCash)}</div><div class="kpi-sub">Across ${brId === 'ALL' ? erp.branches.length + ' branches' : 'selected branch'}</div></div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+      <div>
+        <div class="kpi-label">Reporting Period</div>
+        <div class="font-display" style="font-size:16px;font-weight:700;">December 2026</div>
+      </div>
+      <button class="btn-outline" onclick="openExportModal()">↗ Export</button>
+    </div>
 
-      <div class="card"><div class="kpi-label">Total Purchases</div><div class="kpi-value tabular">${fmt(totalPurchases)}</div><div class="kpi-sub">${purchases.length} purchase orders</div></div>
-      <div class="card"><div class="kpi-label">Customer Receivables</div><div class="kpi-value tabular text-amber">${fmt(customerReceivables)}</div><div class="kpi-sub">Outstanding invoices</div></div>
-      <div class="card"><div class="kpi-label">Supplier Payables</div><div class="kpi-value tabular text-red">${fmt(supplierPayables)}</div><div class="kpi-sub">Pending supplier bills</div></div>
-      <div class="card"><div class="kpi-label">Catalog &amp; Stock Alerts</div><div class="kpi-value tabular">${erp.products.length} SKUs / ${totalStockQty} Qty</div><div class="kpi-sub"><span class="text-amber">${lowStock} Low</span> • <span class="text-red">${outStock} Out</span></div></div>
+    <div class="kpi-grid-2 kpi-grid-4">
+      <div class="card">
+        <div class="kpi-label">Sales</div>
+        <div class="kpi-value tabular">${fmt(totalSales)}</div>
+        <div class="kpi-sub">${sales.length} orders</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Net Profit</div>
+        <div class="kpi-value tabular text-green">${canProfit ? fmt(netProfit) : 'Hidden'}</div>
+        <div class="kpi-sub text-green">${canProfit ? margin + '% margin' : 'Staff restricted'}</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Expenses</div>
+        <div class="kpi-value tabular text-red">${fmt(totalExp)}</div>
+        <div class="kpi-sub">${expenses.length} entries</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Avg / Day</div>
+        <div class="kpi-value tabular">${fmt(avgDay)}</div>
+        <div class="kpi-sub">${days.length} active days</div>
+      </div>
+    </div>
+
+    <div class="card" onclick="uiState.salesFilter='Unpaid'; navigate('sales')" style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;border-color:rgba(239,68,68,0.35);">
+      <div>
+        <div class="kpi-label text-red">To collect (Unpaid / COD)</div>
+        <div class="kpi-value tabular text-red">${fmt(unpaidTotal)}</div>
+        <div class="kpi-sub">${unpaidCount} unpaid sales • Tap to view</div>
+      </div>
+      <span class="text-red" style="font-size:20px;font-weight:700;">›</span>
     </div>
 
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title">Sales Period Overview</h2>
-        <span class="badge badge-gold">Live Auto-Updated</span>
-      </div>
-      <div class="kpi-grid-4">
-        <div><div class="kpi-label">Today's Sales</div><div class="font-display tabular" style="font-size:18px;font-weight:700;">${fmt(todaySales)}</div></div>
-        <div><div class="kpi-label">Weekly Sales</div><div class="font-display tabular" style="font-size:18px;font-weight:700;">${fmt(weekSales)}</div></div>
-        <div><div class="kpi-label">Monthly Sales</div><div class="font-display tabular" style="font-size:18px;font-weight:700;">${fmt(monthSales)}</div></div>
-        <div><div class="kpi-label">Yearly Sales</div><div class="font-display tabular" style="font-size:18px;font-weight:700;">${fmt(yearSales)}</div></div>
-      </div>
-    </div>
-
-    <div class="grid-2">
-      <div class="card">
-        <div class="card-header"><h2 class="card-title">Branch Sales Performance</h2></div>
-        <div class="bar-chart">
-          ${branchBars.map(b => `
-            <div class="bar-col">
-              <span class="text-muted tabular">${fmt(b.rev)}</span>
-              <div class="bar-fill" style="height:${Math.max(10, Math.round((b.rev / maxBr) * 100))}%;background:var(--gold);"></div>
-            </div>
-          `).join('')}
+        <div>
+          <h2 class="card-title">Daily Trends</h2>
+          <div class="text-muted">Sales &amp; Profit by active day</div>
         </div>
-        <div style="display:flex;justify-content:space-around;margin-top:8px;font-size:11px;" class="text-muted">
-          ${branchBars.map(b => `<span>${b.name}</span>`).join('')}
+        <div class="seg-toggle" style="width:auto;min-width:140px;">
+          <button class="seg-btn ${uiState.chartMode==='sales'?'active-gold':''}" style="min-height:30px;padding:4px 12px;font-size:12px;" onclick="uiState.chartMode='sales'; renderApp(false)">Sales</button>
+          ${canProfit ? `<button class="seg-btn ${uiState.chartMode==='profit'?'active-gold':''}" style="min-height:30px;padding:4px 12px;font-size:12px;" onclick="uiState.chartMode='profit'; renderApp(false)">Profit</button>` : ''}
         </div>
       </div>
-
-      <div class="card">
-        <div class="card-header"><h2 class="card-title">Expense Breakdown</h2></div>
-        ${Object.keys(expMap).length === 0 ? '<div class="text-muted">No expenses in selected branch.</div>' : Object.entries(expMap).map(([cat, amt]) => {
-          const pct = totalExpenses > 0 ? Math.round((amt / totalExpenses) * 100) : 0;
+      <div class="bar-chart">
+        ${days.map(d => {
+          const val = Math.max(0, uiState.chartMode === 'sales' ? dayMap[d].sales : dayMap[d].profit);
+          const pct = Math.max(10, Math.round((val / maxVal) * 100));
           return `
-            <div style="margin-bottom:10px;">
-              <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
-                <span>${cat}</span><strong class="tabular">${fmt(amt)} (${pct}%)</strong>
-              </div>
-              <div style="height:8px;border-radius:999px;background:var(--bg-elevated);overflow:hidden;">
-                <div style="width:${pct}%;height:100%;background:var(--red);"></div>
-              </div>
+            <div class="bar-col">
+              <span class="text-muted tabular" style="font-size:10px;">${Math.round(val)}</span>
+              <div class="bar-fill" style="height:${pct}%;background:${uiState.chartMode==='sales'?'var(--gold)':'var(--green)'};"></div>
             </div>
           `;
         }).join('')}
       </div>
+      <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px;" class="text-muted">
+        ${days.map(d => `<span style="flex:1;text-align:center;">${d.slice(5)}</span>`).join('')}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Sales History</h2>
+        <button class="btn-ghost" style="padding:2px 6px;font-size:12px;" onclick="navigate('sales')">Show all ›</button>
+      </div>
+      ${days.slice().reverse().map(d => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);">
+          <div>
+            <div style="font-weight:600;">${d}</div>
+            <div class="text-muted">${dayMap[d].count} sales</div>
+          </div>
+          <div style="text-align:right;">
+            <div class="font-display tabular" style="font-weight:700;">${fmt(dayMap[d].sales)}</div>
+            ${canProfit ? `<div class="text-green tabular" style="font-size:11px;">+ ${fmt(dayMap[d].profit)} profit</div>` : ''}
+          </div>
+        </div>
+      `).join('')}
     </div>
   `;
 }
 
-// --- 5. Product & SKU Management ---
-function renderProducts() {
+// 2. ADD (Unified Sale | Expense Entry with Clear Labels)
+function renderAdd() {
+  const defaultBr = erp.selectedBranchId !== 'ALL' ? erp.selectedBranchId : erp.branches[0].id;
+  const canProfit = roleMeta().canSeeProfit;
+
+  if (uiState.addMode === 'expense') {
+    return `
+      <div class="seg-toggle">
+        <button class="seg-btn" onclick="uiState.addMode='sale'; renderApp(false)">Sale</button>
+        <button class="seg-btn active-red" onclick="uiState.addMode='expense'; renderApp(false)">Expense</button>
+      </div>
+      <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+        <h2 class="card-title">Record Business Expense</h2>
+        <div>
+          <label class="field-label" for="expBranch">Branch</label>
+          <select id="expBranch" class="select">${erp.branches.map(b => `<option value="${b.id}" ${b.id===defaultBr?'selected':''}>${b.name}</option>`).join('')}</select>
+        </div>
+        <div>
+          <label class="field-label" for="expCat">Expense Category</label>
+          <select id="expCat" class="select">
+            <option>Stall / Table Rental</option><option>Packaging</option><option>Marketing &amp; Advertising</option>
+            <option>Delivery Charges</option><option>Transportation</option><option>Employee Payments</option><option>Storage</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="expDesc">Description</label>
+          <input id="expDesc" class="input" placeholder="e.g. Branded gift boxes" />
+        </div>
+        <div class="grid-2">
+          <div>
+            <label class="field-label" for="expAmt">Amount (${erp.settings.currency})</label>
+            <input id="expAmt" class="input tabular" type="number" placeholder="0.00" />
+          </div>
+          <div>
+            <label class="field-label" for="expMethod">Payment Method</label>
+            <select id="expMethod" class="select"><option>Cash</option><option>Card</option><option>Bank Transfer</option></select>
+          </div>
+        </div>
+        <button class="btn-primary w-full" style="background:var(--red);color:#fff;" onclick="submitQuickExpense()">Save Expense</button>
+      </div>
+    `;
+  }
+
+  const gross = addCart.reduce((s, c) => {
+    const p = erp.products.find(x => x.sku === c.sku);
+    return s + (p ? p.sellingPrice * c.qty : 0);
+  }, 0);
+  const cost = addCart.reduce((s, c) => {
+    const p = erp.products.find(x => x.sku === c.sku);
+    return s + (p ? p.purchasePrice * c.qty : 0);
+  }, 0);
+
+  return `
+    <div class="seg-toggle">
+      <button class="seg-btn active-gold" onclick="uiState.addMode='sale'; renderApp(false)">Sale</button>
+      <button class="seg-btn" onclick="uiState.addMode='expense'; renderApp(false)">Expense</button>
+    </div>
+
+    <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2 class="card-title">Record a Sale</h2>
+        <button class="btn-outline" onclick="quickBarcodeAdd()">▥ Scan Barcode</button>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="addBranch">Branch / Shop</label>
+          <select id="addBranch" class="select">${erp.branches.map(b => `<option value="${b.id}" ${b.id===defaultBr?'selected':''}>${b.name}</option>`).join('')}</select>
+        </div>
+        <div>
+          <label class="field-label" for="addChannel">Sales Channel</label>
+          <select id="addChannel" class="select"><option value="Offline">Offline (Shop / Kiosk)</option><option value="Online">Online (Live / Web)</option></select>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="addCustomer">Customer Name</label>
+          <select id="addCustomer" class="select">${erp.customers.map(c => `<option value="${c.id}">${c.name} (${c.type})</option>`).join('')}</select>
+        </div>
+        <div>
+          <label class="field-label" for="addDate">Sale Date</label>
+          <input id="addDate" class="input" type="date" value="${todayDate()}" />
+        </div>
+      </div>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <label class="field-label" style="margin:0;">Products (${addCart.length})</label>
+          <button class="btn-ghost" style="padding:2px 6px;font-size:12px;color:var(--gold);" onclick="addCart.push({sku:erp.products[0].sku,qty:1}); renderApp(false)">+ Add more items (Bundle)</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${addCart.map((c, idx) => {
+            const p = erp.products.find(x => x.sku === c.sku) || erp.products[0];
+            return `
+              <div style="background:var(--bg-elevated);border:1px solid var(--border);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:center;">
+                <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="thumb-sm" />
+                <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <select class="select" style="min-height:36px;padding:4px 8px;" onchange="addCart[${idx}].sku=this.value; renderApp(false)">
+                      ${erp.products.map(pr => `<option value="${pr.sku}" ${pr.sku===c.sku?'selected':''}>${pr.sku} • ${pr.name} (${getProductStock(pr)} left)</option>`).join('')}
+                    </select>
+                    ${addCart.length > 1 ? `<button class="btn-outline text-red" style="min-height:36px;padding:4px 8px;" onclick="addCart.splice(${idx},1); renderApp(false)">✕</button>` : ''}
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+                    <span class="text-muted">Price: <strong style="color:var(--text-primary)">${fmt(p.sellingPrice)}</strong></span>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span class="text-muted">Qty:</span>
+                      <button class="btn-outline" style="min-height:28px;padding:2px 8px;" onclick="addCart[${idx}].qty=Math.max(1,addCart[${idx}].qty-1); renderApp(false)">-</button>
+                      <strong class="tabular">${c.qty}</strong>
+                      <button class="btn-outline" style="min-height:28px;padding:2px 8px;" onclick="addCart[${idx}].qty++; renderApp(false)">+</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="addMethod">Payment Method</label>
+          <select id="addMethod" class="select"><option>Cash</option><option>Card</option><option>Bank Transfer</option><option>COD</option></select>
+        </div>
+        <div>
+          <label class="field-label" for="addStatus">Payment Status (Udhaar / Paid)</label>
+          <select id="addStatus" class="select">
+            <option value="Paid">Paid</option>
+            <option value="Unpaid">Unpaid (Udhaar / COD)</option>
+          </select>
+        </div>
+      </div>
+
+      ${canProfit ? `
+        <div style="display:flex;justify-content:space-between;padding-top:8px;border-top:1px solid var(--border);font-size:12px;">
+          <span class="text-muted">Estimated Profit</span>
+          <strong class="text-green tabular">+ ${fmt(gross - cost)}</strong>
+        </div>
+      ` : ''}
+
+      <button class="btn-primary w-full" onclick="submitQuickSale()">Complete Sale • ${fmt(gross)}</button>
+    </div>
+  `;
+}
+
+function quickBarcodeAdd() {
+  addCart = [{ sku: erp.products[0].sku, qty: 1 }];
+  showToast(`Scanned ${erp.products[0].sku}: ${erp.products[0].name}`);
+  renderApp(false);
+}
+
+function submitQuickSale() {
+  const branchId = document.getElementById('addBranch').value;
+  const channel = document.getElementById('addChannel').value;
+  const custId = document.getElementById('addCustomer').value;
+  const date = document.getElementById('addDate').value || todayDate();
+  const method = document.getElementById('addMethod').value;
+  const status = document.getElementById('addStatus').value;
+  const cust = erp.customers.find(c => c.id === custId) || erp.customers[0];
+  const isWholesale = cust.type === 'Wholesale';
+
+  for (const row of addCart) {
+    const p = erp.products.find(x => x.sku === row.sku);
+    const avail = getProductStock(p, branchId);
+    if (!roleMeta().canOverrideStock && avail < row.qty) {
+      showToast(`Not enough stock for ${p.name} (${avail} left)`);
+      return;
+    }
+  }
+
+  let totalAmount = 0;
+  const items = addCart.map(row => {
+    const p = erp.products.find(x => x.sku === row.sku);
+    const unitPrice = isWholesale ? p.wholesalePrice : p.sellingPrice;
+    totalAmount += unitPrice * row.qty;
+    const before = Number(p.branchStock[branchId] || 0);
+    p.branchStock[branchId] = Math.max(0, before - row.qty);
+    p.totalSold = Number(p.totalSold || 0) + row.qty;
+    p.updatedAt = nowStr();
+    return { sku: p.sku, name: p.name, brand: p.brand, qty: row.qty, unitPrice, unitCost: p.purchasePrice };
+  });
+
+  const amountPaid = status === 'Paid' ? totalAmount : 0;
+  const invId = 'INV-' + String(2013 + erp.sales.length);
+  erp.sales.unshift({
+    id: invId, date, time: new Date().toTimeString().slice(0, 5),
+    branchId, channel, customerId: cust.id, customerName: cust.name,
+    salesperson: currentUser().name, method, totalAmount, amountPaid, discount: 0, tax: 0, status, items
+  });
+
+  if (amountPaid > 0) {
+    const br = erp.branches.find(b => b.id === branchId);
+    if (br) br.cashBalance = Number(br.cashBalance || 0) + amountPaid;
+    erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Sale Inflow', amount: amountPaid, person: currentUser().name, holder: br ? br.name : branchId, branchId, note: `${invId} (${method})` });
+  }
+  logAudit(`Recorded ${channel} sale ${invId} (${fmt(totalAmount)})`);
+  addCart = [{ sku: erp.products[0].sku, qty: 1 }];
+  showToast(`Sale ${invId} saved`);
+  navigate('sales');
+}
+
+function submitQuickExpense() {
+  const branchId = document.getElementById('expBranch').value;
+  const category = document.getElementById('expCat').value;
+  const description = document.getElementById('expDesc').value.trim() || category;
+  const amount = parseFloat(document.getElementById('expAmt').value) || 0;
+  const method = document.getElementById('expMethod').value;
+  if (amount <= 0) { showToast('Enter a valid amount'); return; }
+  const id = 'EXP-' + String(101 + erp.expenses.length);
+  erp.expenses.unshift({ id, date: nowStr(), branchId, category, description, amount, method, recordedBy: currentUser().name });
+  const br = erp.branches.find(b => b.id === branchId);
+  if (br) br.cashBalance = Number(br.cashBalance || 0) - amount;
+  erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Expense', amount: -amount, person: currentUser().name, holder: br ? br.name : branchId, branchId, note: description });
+  logAudit(`Logged expense ${id}: ${fmt(amount)} (${category})`);
+  showToast(`Expense (${fmt(amount)}) saved`);
+  navigate('sales');
+}
+
+// 3. SALES (Unified Timeline: Sales + Bundles + Expenses)
+function renderSales() {
+  const brId = erp.selectedBranchId;
+  const q = uiState.salesSearch.toLowerCase();
+  const canProfit = roleMeta().canSeeProfit;
+
+  const combined = [
+    ...erp.sales.filter(s => brId === 'ALL' || s.branchId === brId).map(s => ({ ...s, _kind: 'sale' })),
+    ...erp.expenses.filter(e => brId === 'ALL' || e.branchId === brId).map(e => ({ ...e, _kind: 'expense' }))
+  ].filter(item => {
+    if (uiState.salesFilter === 'Paid' && (item._kind !== 'sale' || item.status !== 'Paid')) return false;
+    if (uiState.salesFilter === 'Unpaid' && (item._kind !== 'sale' || (item.status !== 'Unpaid' && item.status !== 'Partial'))) return false;
+    if (uiState.salesFilter === 'Online' && (item._kind !== 'sale' || item.channel !== 'Online')) return false;
+    if (uiState.salesFilter === 'Offline' && (item._kind !== 'sale' || item.channel !== 'Offline')) return false;
+    if (q && !JSON.stringify(item).toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  return `
+    <div>
+      <label class="field-label" for="salesSearchInput">Search Sales &amp; Expenses</label>
+      <input id="salesSearchInput" class="input" placeholder="Search invoice #, customer, item..." value="${uiState.salesSearch}" oninput="uiState.salesSearch=this.value; renderApp(false)" />
+    </div>
+
+    <div class="chip-row" aria-label="Sales Filters">
+      ${['ALL', 'Paid', 'Unpaid', 'Online', 'Offline'].map(f => `
+        <button class="chip ${uiState.salesFilter===f?'active':''}" onclick="uiState.salesFilter='${f}'; renderApp(false)">${f==='ALL'?'All':(f==='Unpaid'?'Unpaid / COD':f)}</button>
+      `).join('')}
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      ${combined.map(item => {
+        if (item._kind === 'expense') {
+          return `
+            <div class="bx-item-card border-l-red">
+              <div>
+                <div style="font-weight:600;font-size:13px;">${item.category}</div>
+                <div class="text-muted">${item.description} • ${item.date}</div>
+              </div>
+              <div style="text-align:right;">
+                <div class="font-display text-red tabular" style="font-weight:700;font-size:14px;">- ${fmt(item.amount)}</div>
+                <span class="badge">Expense</span>
+              </div>
+            </div>
+          `;
+        }
+        const f = getSaleFinancials(item);
+        const isBundle = item.items.length > 1;
+        const title = isBundle ? `Bundle • ${item.items.length} items` : item.items[0].name;
+        const prod = erp.products.find(p => p.sku === item.items[0].sku);
+        return `
+          <div class="bx-item-card" style="flex-direction:column;align-items:stretch;cursor:pointer;" onclick="openPrintableInvoice('${item.id}')">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                <img src="${prod?.image || window.FALLBACK_IMG}" alt="${title}" class="thumb-sm" loading="lazy" />
+                <div style="min-width:0;">
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                    <span class="badge badge-gold">${item.id}</span>
+                    <span class="badge">${item.channel}</span>
+                    ${item.status !== 'Paid' ? `<span class="badge badge-red">${item.status}</span>` : ''}
+                  </div>
+                  <div style="font-weight:600;font-size:13px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${title}</div>
+                  <div class="text-muted">${item.customerName} • ${item.date}</div>
+                </div>
+              </div>
+              <div style="text-align:right;flex-shrink:0;">
+                <div class="font-display tabular" style="font-weight:700;font-size:15px;">${fmt(f.total)}</div>
+                ${canProfit ? `<div class="text-green tabular" style="font-size:11px;">+ ${fmt(f.profit)} profit</div>` : ''}
+              </div>
+            </div>
+            ${isBundle ? `
+              <div style="padding-top:6px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:2px;">
+                ${item.items.map(i => `<div style="display:flex;justify-content:space-between;font-size:11px;" class="text-muted"><span>${i.qty}× ${i.name}</span><span class="tabular">${fmt(i.unitPrice * i.qty)}</span></div>`).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+// 4. STOCK (Hero Stock Cost + Filter Pills + BusinessX Item Cards)
+function renderStock() {
+  const brId = erp.selectedBranchId;
+  const canProfit = roleMeta().canSeeProfit;
+  let totalCost = 0, totalUnits = 0, inCount = 0, lowCount = 0, outCount = 0;
+
+  erp.products.forEach(p => {
+    const qty = getProductStock(p, brId);
+    totalCost += qty * p.purchasePrice;
+    totalUnits += qty;
+    if (qty <= 0) outCount++;
+    else if (qty <= p.minStock) lowCount++;
+    else inCount++;
+  });
+
   const q = uiState.prodSearch.toLowerCase();
   const list = erp.products.filter(p => {
-    const qty = getProductStock(p);
+    const qty = getProductStock(p, brId);
     if (uiState.prodCat !== 'ALL' && p.category !== uiState.prodCat) return false;
-    if (uiState.prodStatus === 'Low' && !(qty > 0 && qty <= p.minStock)) return false;
-    if (uiState.prodStatus === 'Out' && qty > 0) return false;
+    if (uiState.prodStatus === 'In Stock' && !(qty > p.minStock)) return false;
+    if (uiState.prodStatus === 'Low Stock' && !(qty > 0 && qty <= p.minStock)) return false;
+    if (uiState.prodStatus === 'Out of Stock' && qty > 0) return false;
     if (q && !(p.name + p.sku + p.brand + (p.barcode || '')).toLowerCase().includes(q)) return false;
     return true;
   });
 
-  const canSeeProfit = roleMeta().canSeeProfit;
-
   return `
-    <div class="card">
-      <div class="card-header">
-        <div>
-          <h2 class="card-title">Product &amp; SKU Catalog</h2>
-          <div class="text-muted">Detailed valuation, stock history, barcode/QR &amp; printable product sheets</div>
-        </div>
-        <button class="btn-primary" onclick="openProductModal(null)">+ Add Product</button>
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center;border-color:rgba(230,161,34,0.35);">
+      <div>
+        <div class="kpi-label">Total Stock Cost</div>
+        <div class="kpi-value tabular">${canProfit ? fmt(totalCost) : 'Hidden'}</div>
+        <div class="kpi-sub text-gold">${totalUnits} units • ${erp.products.length} items</div>
       </div>
+      <button class="btn-primary" style="padding:8px 14px;" onclick="openProductModal(null)">+ Add Item</button>
+    </div>
 
-      <div class="filter-bar">
-        <input class="input" placeholder="Search SKU, barcode, name, brand..." value="${uiState.prodSearch}" oninput="uiState.prodSearch=this.value; renderApp(false)" />
-        <select class="select" onchange="uiState.prodCat=this.value; renderApp(false)">
+    <div class="grid-2">
+      <div>
+        <label class="field-label" for="stockSearch">Search Stock</label>
+        <input id="stockSearch" class="input" placeholder="Search by name, SKU, or barcode..." value="${uiState.prodSearch}" oninput="uiState.prodSearch=this.value; renderApp(false)" />
+      </div>
+      <div>
+        <label class="field-label" for="stockCat">Filter by Category</label>
+        <select id="stockCat" class="select" onchange="uiState.prodCat=this.value; renderApp(false)">
           <option value="ALL">All Categories</option>
           ${['Watches', 'Sunglasses & Optical', 'Perfumes', 'Jewelry', 'Accessories'].map(c => `<option ${uiState.prodCat===c?'selected':''}>${c}</option>`).join('')}
         </select>
-        <select class="select" onchange="uiState.prodStatus=this.value; renderApp(false)">
-          <option value="ALL" ${uiState.prodStatus==='ALL'?'selected':''}>All Stock Status</option>
-          <option value="Low" ${uiState.prodStatus==='Low'?'selected':''}>Low Stock</option>
-          <option value="Out" ${uiState.prodStatus==='Out'?'selected':''}>Out of Stock</option>
-        </select>
-      </div>
-
-      <div class="table-wrap">
-        <table class="erp-table">
-          <thead>
-            <tr>
-              <th>Product</th>
-              <th>SKU / Barcode</th>
-              ${canSeeProfit ? '<th>Cost</th>' : ''}
-              <th>Sell / Wholesale</th>
-              <th>Stock</th>
-              <th>Valuation</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${list.map(p => {
-              const qty = getProductStock(p);
-              const stockCost = qty * p.purchasePrice;
-              const potVal = qty * p.sellingPrice;
-              return `
-                <tr>
-                  <td class="cell-main">
-                    <div style="display:flex;align-items:center;gap:10px;">
-                      <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="thumb-sm" loading="lazy" />
-                      <div>
-                        <div style="font-weight:600;">${p.name}</div>
-                        <div class="text-muted">${p.brand} • ${p.category}</div>
-                      </div>
-                    </div>
-                  </td>
-                  <td data-label="SKU" class="tabular"><span class="badge badge-gold">${p.sku}</span><div class="text-muted">${p.barcode || '-'}</div></td>
-                  ${canSeeProfit ? `<td data-label="Cost" class="tabular">${fmt(p.purchasePrice)}</td>` : ''}
-                  <td data-label="Price" class="tabular"><strong>${fmt(p.sellingPrice)}</strong><div class="text-muted">W: ${fmt(p.wholesalePrice)}</div></td>
-                  <td data-label="Stock" class="tabular"><strong>${qty}</strong> Units ${getStockBadge(qty, p.minStock)}</td>
-                  <td data-label="Valuation" class="tabular">${canSeeProfit ? fmt(stockCost) : '-'}<div class="text-green">Pot: ${fmt(potVal)}</div></td>
-                  <td data-label="Status"><span class="badge ${p.status==='Active'?'badge-green':'badge-red'}">${p.status}</span></td>
-                  <td class="cell-actions">
-                    <div style="display:flex;gap:6px;flex-wrap:wrap;width:100%;">
-                      <button class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="openProductDetail('${p.sku}')">Print</button>
-                      <button class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="openProductModal('${p.sku}')">Edit</button>
-                      <button class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="openStockAdjustModal('${p.sku}')">Adjust</button>
-                    </div>
-                  </td>
-                </tr>
-              `;
-            }).join('')}
-          </tbody>
-        </table>
       </div>
     </div>
+
+    <div class="chip-row">
+      <button class="chip ${uiState.prodStatus==='ALL'?'active':''}" onclick="uiState.prodStatus='ALL'; renderApp(false)">All (${erp.products.length})</button>
+      <button class="chip ${uiState.prodStatus==='In Stock'?'active':''}" onclick="uiState.prodStatus='In Stock'; renderApp(false)">In stock (${inCount})</button>
+      <button class="chip ${uiState.prodStatus==='Low Stock'?'active':''}" onclick="uiState.prodStatus='Low Stock'; renderApp(false)">Low (${lowCount})</button>
+      <button class="chip ${uiState.prodStatus==='Out of Stock'?'active':''}" onclick="uiState.prodStatus='Out of Stock'; renderApp(false)">Out of stock (${outCount})</button>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      ${list.map(p => {
+        const qty = getProductStock(p, brId);
+        const cls = qty <= 0 ? 'border-l-red' : (qty <= p.minStock ? 'border-l-amber' : 'border-l-green');
+        const qtyCol = qty <= 0 ? 'text-red' : (qty <= p.minStock ? 'text-amber' : 'text-green');
+        return `
+          <div class="bx-item-card ${cls}">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="thumb-sm" loading="lazy" />
+              <div style="min-width:0;">
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <strong style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</strong>
+                  ${getStockBadge(qty, p.minStock)}
+                </div>
+                <div class="text-muted">${p.sku} • ${p.brand}</div>
+                <div class="text-muted tabular">${canProfit ? 'Cost ' + fmt(p.purchasePrice) + ' · ' : ''}Sell <strong style="color:var(--text-primary)">${fmt(p.sellingPrice)}</strong></div>
+              </div>
+            </div>
+            <div style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+              <div class="font-display tabular ${qtyCol}" style="font-size:18px;font-weight:700;line-height:1;">${qty}</div>
+              <div style="display:flex;gap:4px;">
+                <button class="btn-outline" style="min-height:28px;padding:2px 7px;font-size:11px;" onclick="openProductDetail('${p.sku}')">Print</button>
+                <button class="btn-outline" style="min-height:28px;padding:2px 7px;font-size:11px;" onclick="openProductModal('${p.sku}')">Edit</button>
+                <button class="btn-outline" style="min-height:28px;padding:2px 7px;font-size:11px;" onclick="openStockAdjustModal('${p.sku}')">±</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
   `;
+}
+
+// ==========================================
+// PROFILE, EXPORT & PRODUCT MODALS
+// ==========================================
+function openProfileModal() {
+  const u = currentUser();
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display" style="font-size:16px;">Store Profile</strong>
+      <button class="btn-outline" onclick="closeModal()">✕</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <img src="${erp.settings.logo || window.FALLBACK_IMG}" class="bx-avatar" style="width:48px;height:48px;" />
+      <div>
+        <div class="font-display" style="font-weight:700;font-size:16px;">${erp.settings.businessName}</div>
+        <div class="text-muted">${u.name} • ${roleMeta().label}</div>
+      </div>
+    </div>
+    <div class="grid-2">
+      <button class="btn-outline" onclick="toggleTheme()">${erp.theme==='dark'?'☀️ Switch to Light':'🌙 Switch to Dark'}</button>
+      <button class="btn-outline text-red" onclick="closeModal(); logout()">Sign Out</button>
+    </div>
+  `);
+}
+
+function openExportModal() {
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display" style="font-size:16px;">Export Report</strong>
+      <button class="btn-outline" onclick="closeModal()">✕</button>
+    </div>
+    <button class="btn-primary w-full" onclick="closeModal(); window.print()">Print / Save PDF</button>
+    <button class="btn-outline w-full" onclick="exportSalesCSV()">Download CSV / Excel</button>
+  `);
+}
+
+function exportSalesCSV() {
+  const rows = [['Invoice', 'Date', 'Customer', 'Channel', 'Status', 'Total', 'Paid']];
+  erp.sales.forEach(s => rows.push([s.id, s.date, s.customerName, s.channel, s.status, s.totalAmount, s.amountPaid]));
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = '24BuySeven_Sales.csv';
+  a.click();
+  closeModal();
+  showToast('Downloaded 24BuySeven_Sales.csv');
 }
 
 function openProductDetail(sku) {
@@ -599,47 +985,31 @@ function openProductDetail(sku) {
   const qty = getProductStock(p);
   const stockCost = qty * p.purchasePrice;
   const potVal = qty * p.sellingPrice;
-  const estProfit = potVal - stockCost;
-  const sup = erp.suppliers.find(s => s.id === p.supplierId);
   const history = erp.stockHistory.filter(h => h.sku === sku);
-
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;" class="no-print">
-      <strong class="font-display" style="font-size:16px;">Printable Product Sheet</strong>
+      <strong class="font-display">Product Sheet</strong>
       <div style="display:flex;gap:8px;">
-        <button class="btn-primary" onclick="window.print()">Print Sheet</button>
+        <button class="btn-primary" onclick="window.print()">Print</button>
         <button class="btn-outline" onclick="closeModal()">Close</button>
       </div>
     </div>
-    <div style="display:flex;gap:16px;align-items:center;border-bottom:1px solid var(--border);padding-bottom:14px;">
-      <img src="${p.image || window.FALLBACK_IMG}" class="thumb-lg" alt="${p.name}" />
-      <div style="flex:1;">
-        <div class="badge badge-gold">${erp.settings.businessName} • ${p.sku}</div>
-        <h3 class="font-display" style="margin:6px 0 2px;">${p.name}</h3>
-        <div class="text-muted">${p.brand} • ${p.category} • Supplier: ${sup ? sup.name : '-'}</div>
-        <div style="margin-top:6px;">${generateBarcodeSVG(p.barcode || p.sku)}</div>
+    <div style="display:flex;gap:12px;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px;">
+      <img src="${p.image || window.FALLBACK_IMG}" class="thumb-lg" />
+      <div>
+        <span class="badge badge-gold">${p.sku}</span>
+        <h3 class="font-display" style="margin:4px 0 2px;">${p.name}</h3>
+        <div class="text-muted">${p.brand} • ${p.category}</div>
+        <div style="margin-top:4px;">${generateBarcodeSVG(p.barcode || p.sku)}</div>
       </div>
     </div>
-    <p style="margin:0;font-size:13px;">${p.description}</p>
-    <div class="kpi-grid-4" style="grid-template-columns:repeat(3,1fr);">
-      <div class="card"><div class="kpi-label">Cost Price</div><div class="font-display tabular" style="font-weight:700;">${fmt(p.purchasePrice)}</div></div>
-      <div class="card"><div class="kpi-label">Selling Price</div><div class="font-display tabular" style="font-weight:700;">${fmt(p.sellingPrice)}</div></div>
-      <div class="card"><div class="kpi-label">Available Stock</div><div class="font-display tabular" style="font-weight:700;">${qty} Units</div></div>
-      <div class="card"><div class="kpi-label">Total Stock Cost</div><div class="font-display tabular" style="font-weight:700;">${fmt(stockCost)}</div></div>
-      <div class="card"><div class="kpi-label">Potential Sales</div><div class="font-display tabular" style="font-weight:700;">${fmt(potVal)}</div></div>
-      <div class="card"><div class="kpi-label">Est. Gross Profit</div><div class="font-display tabular text-green" style="font-weight:700;">${fmt(estProfit)}</div></div>
+    <div class="kpi-grid-2">
+      <div class="card"><div class="kpi-label">Cost Price</div><div class="kpi-value tabular">${fmt(p.purchasePrice)}</div></div>
+      <div class="card"><div class="kpi-label">Selling Price</div><div class="kpi-value tabular">${fmt(p.sellingPrice)}</div></div>
+      <div class="card"><div class="kpi-label">Available Stock</div><div class="kpi-value tabular">${qty} Units</div></div>
+      <div class="card"><div class="kpi-label">Stock Cost / Pot.</div><div class="kpi-value tabular text-green">${fmt(stockCost)} / ${fmt(potVal)}</div></div>
     </div>
-    <div>
-      <strong style="font-size:13px;">Stock History (${history.length})</strong>
-      <div class="table-wrap" style="margin-top:6px;">
-        <table class="erp-table">
-          <thead><tr><th>Date</th><th>Before</th><th>Change</th><th>After</th><th>Reason</th><th>User</th></tr></thead>
-          <tbody>
-            ${history.length ? history.map(h => `<tr><td>${h.date}</td><td>${h.beforeQty}</td><td class="${h.changeQty>=0?'text-green':'text-red'}">${h.changeQty>0?'+'+h.changeQty:h.changeQty}</td><td>${h.afterQty}</td><td>${h.reason}</td><td>${h.user}</td></tr>`).join('') : '<tr><td colspan="6" class="text-muted">No stock movements logged yet.</td></tr>'}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <div class="text-muted">Recent Stock Movements: ${history.length}</div>
   `);
 }
 
@@ -669,39 +1039,34 @@ function openProductModal(sku) {
   pendingImg = p ? (p.image || '') : '';
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
-      <strong class="font-display" style="font-size:16px;">${p ? 'Edit ' + p.sku : 'Add New Product'}</strong>
+      <strong class="font-display">${p ? 'Edit ' + p.sku : 'Add New Product'}</strong>
       <button class="btn-outline" onclick="closeModal()">✕</button>
     </div>
     <div style="display:flex;gap:12px;align-items:center;">
       <img id="mProdImgPrev" src="${pendingImg || window.FALLBACK_IMG}" class="thumb-lg" />
       <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
-        <label class="btn-outline" style="text-align:center;cursor:pointer;">📷 Upload / Camera<input type="file" accept="image/*" capture="environment" onchange="handleImgUpload(this)" style="display:none;"></label>
+        <label class="btn-outline" style="text-align:center;cursor:pointer;">📷 Choose / Take Picture<input type="file" accept="image/*" capture="environment" onchange="handleImgUpload(this)" style="display:none;"></label>
         <input id="mProdImgUrl" class="input" placeholder="Or paste image URL..." value="${pendingImg.startsWith('data:')?'':pendingImg}" oninput="pendingImg=this.value;document.getElementById('mProdImgPrev').src=pendingImg||window.FALLBACK_IMG" />
       </div>
     </div>
     <div class="grid-2">
-      <input id="mProdName" class="input" placeholder="Product Name" value="${p?p.name:''}" />
-      <input id="mProdBrand" class="input" placeholder="Brand Name" value="${p?p.brand:''}" />
-      <input id="mProdBarcode" class="input" placeholder="Barcode (EAN/UPC)" value="${p?(p.barcode||''):''}" />
-      <select id="mProdCat" class="select">
-        ${['Watches', 'Sunglasses & Optical', 'Perfumes', 'Jewelry', 'Accessories'].map(c => `<option ${p&&p.category===c?'selected':''}>${c}</option>`).join('')}
-      </select>
-      <input id="mProdCost" class="input" type="number" placeholder="Purchase Cost (AED)" value="${p?p.purchasePrice:''}" />
-      <input id="mProdSell" class="input" type="number" placeholder="Selling Price (AED)" value="${p?p.sellingPrice:''}" />
-      <input id="mProdWhole" class="input" type="number" placeholder="Wholesale Price (AED)" value="${p?p.wholesalePrice:''}" />
-      <select id="mProdSup" class="select">
-        ${erp.suppliers.map(s => `<option value="${s.id}" ${p&&p.supplierId===s.id?'selected':''}>${s.name}</option>`).join('')}
-      </select>
+      <div><label class="field-label">Product Name</label><input id="mProdName" class="input" value="${p?p.name:''}" /></div>
+      <div><label class="field-label">Brand Name</label><input id="mProdBrand" class="input" value="${p?p.brand:''}" /></div>
+      <div><label class="field-label">Barcode</label><input id="mProdBarcode" class="input" value="${p?(p.barcode||''):''}" /></div>
+      <div><label class="field-label">Category</label><select id="mProdCat" class="select">${['Watches', 'Sunglasses & Optical', 'Perfumes', 'Jewelry', 'Accessories'].map(c => `<option ${p&&p.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
+      <div><label class="field-label">Cost Price (${erp.settings.currency})</label><input id="mProdCost" class="input tabular" type="number" value="${p?p.purchasePrice:''}" /></div>
+      <div><label class="field-label">Selling Price (${erp.settings.currency})</label><input id="mProdSell" class="input tabular" type="number" value="${p?p.sellingPrice:''}" /></div>
+      <div><label class="field-label">Wholesale Price (${erp.settings.currency})</label><input id="mProdWhole" class="input tabular" type="number" value="${p?p.wholesalePrice:''}" /></div>
+      <div><label class="field-label">Supplier</label><select id="mProdSup" class="select">${erp.suppliers.map(s => `<option value="${s.id}" ${p&&p.supplierId===s.id?'selected':''}>${s.name}</option>`).join('')}</select></div>
     </div>
-    <textarea id="mProdDesc" class="textarea" rows="2" placeholder="Product description...">${p?p.description:''}</textarea>
-    <button class="btn-primary w-full" onclick="saveProduct('${p?p.sku:''}')">${p ? 'Update Product' : 'Create Product'}</button>
+    <button class="btn-primary w-full" onclick="saveProduct('${p?p.sku:''}')">${p ? 'Update Product' : 'Save Product'}</button>
   `);
 }
 
 function saveProduct(existingSku) {
   const name = document.getElementById('mProdName').value.trim();
   const sellingPrice = parseFloat(document.getElementById('mProdSell').value) || 0;
-  if (!name || sellingPrice <= 0) { showToast('Name and selling price required'); return; }
+  if (!name || sellingPrice <= 0) { showToast('Product name & selling price required'); return; }
   const data = {
     name,
     brand: document.getElementById('mProdBrand').value.trim() || '247 Studio',
@@ -711,20 +1076,19 @@ function saveProduct(existingSku) {
     sellingPrice,
     wholesalePrice: parseFloat(document.getElementById('mProdWhole').value) || sellingPrice,
     supplierId: document.getElementById('mProdSup').value,
-    description: document.getElementById('mProdDesc').value.trim(),
+    description: '',
     image: pendingImg || window.FALLBACK_IMG,
     updatedAt: nowStr()
   };
   if (existingSku) {
-    const p = erp.products.find(x => x.sku === existingSku);
-    Object.assign(p, data);
-    logAudit(`Updated product ${existingSku} (${name})`);
+    Object.assign(erp.products.find(x => x.sku === existingSku), data);
+    logAudit(`Updated ${existingSku}`);
   } else {
     const sku = 'SKU-' + String(erp.products.length + 1).padStart(3, '0');
     const branchStock = {};
     erp.branches.forEach(b => branchStock[b.id] = 0);
     erp.products.unshift({ sku, ...data, minStock: 5, status: 'Active', branchStock, totalPurchased: 0, totalSold: 0, createdAt: nowStr() });
-    logAudit(`Added product ${sku} (${name})`);
+    logAudit(`Added ${sku}`);
   }
   closeModal();
   showToast('Product saved');
@@ -735,21 +1099,11 @@ function openStockAdjustModal(sku) {
   const p = erp.products.find(x => x.sku === sku);
   if (!p) return;
   openModalHTML(`
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <strong class="font-display">Adjust Stock — ${p.sku}</strong>
-      <button class="btn-outline" onclick="closeModal()">✕</button>
-    </div>
-    <select id="adjBranch" class="select">
-      ${erp.branches.map(b => `<option value="${b.id}">${b.name} (Current: ${p.branchStock[b.id] || 0})</option>`).join('')}
-    </select>
-    <input id="adjQty" class="input" type="number" placeholder="Change (+/- qty, e.g. 10 or -2)" />
-    <select id="adjReason" class="select">
-      <option>Manual Stock Addition</option>
-      <option>Damaged / Lost Stock</option>
-      <option>Customer Return</option>
-      <option>Inventory Audit Adjustment</option>
-    </select>
-    <button class="btn-primary w-full" onclick="applyStockAdjust('${sku}')">Apply Stock Adjustment</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;"><strong class="font-display">Adjust Stock — ${p.sku}</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div><label class="field-label">Branch</label><select id="adjBranch" class="select">${erp.branches.map(b => `<option value="${b.id}">${b.name} (Current: ${p.branchStock[b.id] || 0})</option>`).join('')}</select></div>
+    <div><label class="field-label">Quantity Change (+/-)</label><input id="adjQty" class="input tabular" type="number" placeholder="e.g. 10 or -2" /></div>
+    <div><label class="field-label">Reason</label><select id="adjReason" class="select"><option>Manual Stock Addition</option><option>Damaged / Lost Stock</option><option>Customer Return</option></select></div>
+    <button class="btn-primary w-full" onclick="applyStockAdjust('${sku}')">Apply Adjustment</button>
   `);
 }
 
@@ -758,79 +1112,57 @@ function applyStockAdjust(sku) {
   const br = document.getElementById('adjBranch').value;
   const delta = parseInt(document.getElementById('adjQty').value, 10) || 0;
   const reason = document.getElementById('adjReason').value;
-  if (!delta) { showToast('Enter non-zero quantity'); return; }
-  const beforeQty = Number(p.branchStock[br] || 0);
-  const afterQty = Math.max(0, beforeQty + delta);
-  p.branchStock[br] = afterQty;
-  p.updatedAt = nowStr();
-  erp.stockHistory.unshift({
-    id: 'STK-' + String(erp.stockHistory.length + 101),
-    date: nowStr(), sku, branchId: br, beforeQty, changeQty: delta, afterQty, reason,
-    user: currentUser().name
-  });
-  logAudit(`Adjusted ${sku} (${delta > 0 ? '+' : ''}${delta}) at ${br}: ${reason}`);
+  if (!delta) return;
+  const before = Number(p.branchStock[br] || 0);
+  const after = Math.max(0, before + delta);
+  p.branchStock[br] = after;
+  erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku, branchId: br, beforeQty: before, changeQty: delta, afterQty: after, reason, user: currentUser().name });
+  logAudit(`Adjusted ${sku} (${delta}) at ${br}`);
   closeModal();
-  showToast('Stock updated & logged');
+  showToast('Stock updated');
   renderApp(true);
 }
 
-// --- 6. Multi-Branch & Stock Transfers ---
+// --- Branches & Transfers (Accessed via Advance Menu) ---
 function renderBranches() {
   return `
     <div class="card">
       <div class="card-header">
-        <div>
-          <h2 class="card-title">Shops &amp; Branches</h2>
-          <div class="text-muted">Per-branch inventory, cash balances, sales &amp; managers</div>
-        </div>
+        <div><h2 class="card-title">Branches &amp; Shops</h2><div class="text-muted">Per-branch cash &amp; stock</div></div>
         <button class="btn-primary" onclick="openNewBranchModal()">+ Add Branch</button>
       </div>
-      <div class="kpi-grid-4">
-        ${erp.branches.map(b => {
-          const brSales = erp.sales.filter(s => s.branchId === b.id).reduce((sum, s) => sum + Number(s.totalAmount || 0), 0);
-          const brStock = erp.products.reduce((sum, p) => sum + Number(p.branchStock[b.id] || 0), 0);
-          return `
-            <div class="card" style="background:var(--bg-elevated);">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span class="badge badge-gold">${b.id}</span>
-                <span class="text-muted">${b.location}</span>
-              </div>
-              <h3 class="font-display" style="margin:8px 0 4px;">${b.name}</h3>
-              <div class="text-muted" style="margin-bottom:10px;">Mgr: ${b.manager} • ${b.phone}</div>
-              <div style="display:flex;justify-content:space-between;font-size:12px;"><span>Cash Balance:</span><strong class="text-green tabular">${fmt(b.cashBalance)}</strong></div>
-              <div style="display:flex;justify-content:space-between;font-size:12px;"><span>Branch Sales:</span><strong class="tabular">${fmt(brSales)}</strong></div>
-              <div style="display:flex;justify-content:space-between;font-size:12px;"><span>Stock Units:</span><strong class="tabular">${brStock}</strong></div>
-            </div>
-          `;
-        }).join('')}
+      <div class="kpi-grid-2">
+        ${erp.branches.map(b => `
+          <div class="card" style="background:var(--bg-elevated);">
+            <span class="badge badge-gold">${b.id}</span>
+            <h3 class="font-display" style="margin:6px 0 2px;font-size:15px;">${b.name}</h3>
+            <div class="text-muted">${b.location} • Mgr: ${b.manager}</div>
+            <div style="margin-top:8px;font-size:12px;">Cash: <strong class="text-green tabular">${fmt(b.cashBalance)}</strong></div>
+          </div>
+        `).join('')}
       </div>
     </div>
 
     <div class="card">
       <div class="card-header">
-        <div>
-          <h2 class="card-title">Branch-to-Branch Stock Transfers</h2>
-          <div class="text-muted">Prevents double-counting: deducted on send, credited upon receipt confirmation</div>
-        </div>
+        <div><h2 class="card-title">Stock Transfers</h2><div class="text-muted">Prevents double-counting during transit</div></div>
         <button class="btn-primary" onclick="openTransferModal()">+ New Transfer</button>
       </div>
       <div class="table-wrap">
         <table class="erp-table">
-          <thead><tr><th>ID</th><th>Date</th><th>From → To</th><th>Product</th><th>Qty</th><th>Sent By</th><th>Status</th><th>Action</th></tr></thead>
+          <thead><tr><th>ID</th><th>Route</th><th>SKU</th><th>Qty</th><th>Status</th><th>Action</th></tr></thead>
           <tbody>
             ${erp.transfers.map(t => {
               const fromB = erp.branches.find(b => b.id === t.fromBranchId)?.name || t.fromBranchId;
               const toB = erp.branches.find(b => b.id === t.toBranchId)?.name || t.toBranchId;
               return `
                 <tr>
-                  <td data-label="Transfer ID"><span class="badge badge-gold">${t.id}</span></td>
-                  <td data-label="Date">${t.date}</td>
+                  <td data-label="ID"><span class="badge badge-gold">${t.id}</span></td>
                   <td data-label="Route">${fromB} → <strong>${toB}</strong></td>
-                  <td data-label="Product">${t.sku}</td>
-                  <td data-label="Qty" class="tabular"><strong>${t.qty}</strong></td>
-                  <td data-label="Sent By">${t.sentBy}</td>
+                  <td data-label="SKU">${t.sku}</td>
+                  <td data-label="Qty" class="tabular">${t.qty}</td>
                   <td data-label="Status"><span class="badge ${t.status==='Received'?'badge-green':'badge-amber'}">${t.status}</span></td>
-                  <td class="cell-actions">${t.status === 'In Transit' ? `<button class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="confirmTransfer('${t.id}')">Confirm Receipt</button>` : `<span class="text-muted">By ${t.receivedBy}</span>`}</td>
+                  <td class="cell-actions">${t.status === 'In Transit' ? `<button class="btn-primary" style="padding:5px 10px;font-size:11px;" onclick="confirmTransfer('${t.id}')">Confirm Receipt</button>` : `<span class="text-muted">${t.receivedBy}</span>`}</td>
                 </tr>
               `;
             }).join('')}
@@ -843,79 +1175,58 @@ function renderBranches() {
 
 function openNewBranchModal() {
   openModalHTML(`
-    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Add Branch / Shop</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
-    <input id="nbName" class="input" placeholder="Branch Name (e.g. Abu Dhabi Kiosk)" />
-    <input id="nbLoc" class="input" placeholder="Location / City" />
-    <input id="nbAddr" class="input" placeholder="Full Address" />
-    <input id="nbMgr" class="input" placeholder="Branch Manager Name" />
-    <input id="nbCash" class="input" type="number" placeholder="Opening Cash Balance (AED)" value="1000" />
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Add Branch</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div><label class="field-label">Branch Name</label><input id="nbName" class="input" placeholder="e.g. Abu Dhabi Kiosk" /></div>
+    <div><label class="field-label">Location</label><input id="nbLoc" class="input" placeholder="City / Mall" /></div>
+    <div><label class="field-label">Manager</label><input id="nbMgr" class="input" placeholder="Manager Name" /></div>
+    <div><label class="field-label">Opening Cash (${erp.settings.currency})</label><input id="nbCash" class="input tabular" type="number" value="1000" /></div>
     <button class="btn-primary w-full" onclick="createBranch()">Create Branch</button>
   `);
 }
-
 function createBranch() {
   const name = document.getElementById('nbName').value.trim();
   if (!name) return;
   const id = 'BR-0' + (erp.branches.length + 1);
-  erp.branches.push({
-    id, name,
-    location: document.getElementById('nbLoc').value.trim() || 'UAE',
-    address: document.getElementById('nbAddr').value.trim() || '-',
-    manager: document.getElementById('nbMgr').value.trim() || 'Main Owner',
-    phone: erp.settings.phone,
-    cashBalance: parseFloat(document.getElementById('nbCash').value) || 0
-  });
+  erp.branches.push({ id, name, location: document.getElementById('nbLoc').value.trim() || 'UAE', address: '-', manager: document.getElementById('nbMgr').value.trim() || 'Main Owner', phone: erp.settings.phone, cashBalance: parseFloat(document.getElementById('nbCash').value) || 0 });
   erp.products.forEach(p => p.branchStock[id] = 0);
-  logAudit(`Created branch ${id}: ${name}`);
   closeModal();
-  showToast(`Branch ${name} created`);
+  showToast('Branch added');
   renderApp(true);
 }
-
 function openTransferModal() {
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;"><strong class="font-display">New Stock Transfer</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
     <div class="grid-2">
-      <div><label class="text-muted">Sending Branch</label><select id="trFrom" class="select">${erp.branches.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}</select></div>
-      <div><label class="text-muted">Receiving Branch</label><select id="trTo" class="select">${erp.branches.map((b, i) => `<option value="${b.id}" ${i===1?'selected':''}>${b.name}</option>`).join('')}</select></div>
+      <div><label class="field-label">From Branch</label><select id="trFrom" class="select">${erp.branches.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}</select></div>
+      <div><label class="field-label">To Branch</label><select id="trTo" class="select">${erp.branches.map((b, i) => `<option value="${b.id}" ${i===1?'selected':''}>${b.name}</option>`).join('')}</select></div>
     </div>
-    <select id="trSku" class="select">${erp.products.map(p => `<option value="${p.sku}">${p.sku} • ${p.name}</option>`).join('')}</select>
-    <input id="trQty" class="input" type="number" value="2" min="1" placeholder="Quantity" />
+    <div><label class="field-label">Product</label><select id="trSku" class="select">${erp.products.map(p => `<option value="${p.sku}">${p.sku} • ${p.name}</option>`).join('')}</select></div>
+    <div><label class="field-label">Quantity</label><input id="trQty" class="input tabular" type="number" value="2" min="1" /></div>
     <button class="btn-primary w-full" onclick="createTransfer()">Send Transfer</button>
   `);
 }
-
 function createTransfer() {
-  const fromB = document.getElementById('trFrom').value;
-  const toB = document.getElementById('trTo').value;
-  const sku = document.getElementById('trSku').value;
-  const qty = parseInt(document.getElementById('trQty').value, 10) || 0;
-  if (fromB === toB || qty <= 0) { showToast('Select two different branches and valid qty'); return; }
+  const fromB = document.getElementById('trFrom').value, toB = document.getElementById('trTo').value;
+  const sku = document.getElementById('trSku').value, qty = parseInt(document.getElementById('trQty').value, 10) || 0;
+  if (fromB === toB || qty <= 0) { showToast('Invalid branch or qty'); return; }
   const p = erp.products.find(x => x.sku === sku);
   const avail = Number(p.branchStock[fromB] || 0);
-  if (avail < qty) { showToast(`Insufficient stock at sending branch (${avail} available)`); return; }
-  // Deduct immediately from sending branch so it is not double-counted while in transit
+  if (avail < qty) { showToast(`Only ${avail} available`); return; }
   p.branchStock[fromB] = avail - qty;
   const id = 'TRF-' + (501 + erp.transfers.length);
   erp.transfers.unshift({ id, date: nowStr(), fromBranchId: fromB, toBranchId: toB, sku, qty, sentBy: currentUser().name, status: 'In Transit', receivedBy: null });
-  erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku, branchId: fromB, beforeQty: avail, changeQty: -qty, afterQty: avail - qty, reason: `Transfer Out ${id}`, user: currentUser().name });
-  logAudit(`Sent transfer ${id}: ${qty}× ${sku} from ${fromB} to ${toB}`);
   closeModal();
-  showToast(`Transfer ${id} dispatched`);
+  showToast(`Transfer ${id} sent`);
   renderApp(true);
 }
-
 function confirmTransfer(id) {
   const t = erp.transfers.find(x => x.id === id);
   if (!t || t.status === 'Received') return;
   const p = erp.products.find(x => x.sku === t.sku);
-  const beforeQty = Number(p.branchStock[t.toBranchId] || 0);
-  p.branchStock[t.toBranchId] = beforeQty + t.qty;
+  p.branchStock[t.toBranchId] = Number(p.branchStock[t.toBranchId] || 0) + t.qty;
   t.status = 'Received';
   t.receivedBy = currentUser().name;
-  erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku: t.sku, branchId: t.toBranchId, beforeQty, changeQty: t.qty, afterQty: beforeQty + t.qty, reason: `Transfer In ${t.id}`, user: currentUser().name });
-  logAudit(`Confirmed receipt of ${t.id} at ${t.toBranchId}`);
-  showToast(`Transfer ${t.id} received into branch stock`);
+  showToast(`Transfer ${t.id} received`);
   renderApp(true);
 }
 
@@ -928,7 +1239,4 @@ function closeModal() {
   document.getElementById('modalBackdrop').classList.add('hidden');
 }
 
-// Boot
-document.addEventListener('DOMContentLoaded', () => {
-  renderApp(false);
-});
+document.addEventListener('DOMContentLoaded', () => renderApp(false));

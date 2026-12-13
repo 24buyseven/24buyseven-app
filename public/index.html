@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>24BuySeven — Business Management, Inventory &amp; Accounting ERP</title>
-  <meta name="description" content="24BuySeven ERP: Multi-branch inventory, online & offline POS, purchases, customers, suppliers, investors, and financial accounting." />
+  <title>24BuySeven — Simple POS, Stock &amp; Profit Manager</title>
+  <meta name="description" content="24BuySeven POS, Stock &amp; Profit Manager for 24/7 online and offline retail in AED." />
   <meta name="theme-color" content="#181D23" />
 
   <link rel="icon" href="assets/favicon.ico" sizes="any" />
@@ -19,75 +19,66 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Auth Gate (Login / Register / Password Reset) -->
+  <!-- Auth Gate (Empty inputs + Continue with Google) -->
   <div id="authView" class="auth-screen"></div>
 
-  <!-- Main ERP Shell -->
+  <!-- App Shell (Same clean experience on Mobile & Desktop) -->
   <div id="erpShell" class="erp-shell hidden">
-    <!-- Mobile Sidebar Backdrop -->
-    <div id="sidebarOverlay" class="sidebar-overlay hidden" onclick="toggleSidebar(false)"></div>
-
-    <!-- Left Navigation Sidebar -->
-    <aside id="erpSidebar" class="erp-sidebar" aria-label="ERP Navigation">
-      <div class="sidebar-top">
-        <div class="brand-lockup">
-          <img id="sidebarLogo" src="assets/app_icon_512x512.png" alt="24BuySeven Logo" class="brand-img" />
-          <div>
-            <div class="brand-name font-display" id="sidebarBrandName">24BuySeven</div>
-            <div class="brand-meta" id="sidebarRoleBadge">Administrator</div>
+    <!-- Persistent Top Header (like BusinessX: Profile + Store Name + Sync + Advance) -->
+    <header class="bx-topbar">
+      <div class="bx-topbar-inner">
+        <button class="bx-store-btn" onclick="openProfileModal()" aria-label="Store Profile &amp; Settings">
+          <img id="topbarLogo" src="assets/app_icon_512x512.png" alt="24BuySeven" class="bx-avatar" />
+          <div class="bx-store-meta">
+            <div class="bx-store-name font-display" id="topbarStoreName">24BuySeven</div>
+            <div class="bx-store-sub" id="topbarChannelLabel">All Branches • AED</div>
           </div>
-        </div>
-        <button class="icon-btn mobile-only" onclick="toggleSidebar(false)" aria-label="Close menu">✕</button>
-      </div>
+        </button>
 
-      <nav id="sidebarNav" class="sidebar-nav"></nav>
-
-      <div class="sidebar-bottom">
-        <button class="btn-outline w-full" onclick="toggleTheme()" id="themeToggleBtn">☀️ Light Mode</button>
-        <button class="btn-ghost w-full text-red" onclick="logout()">Sign Out</button>
-      </div>
-    </aside>
-
-    <!-- Main Content Column -->
-    <div class="erp-main">
-      <!-- Top Command Bar -->
-      <header class="erp-topbar">
-        <div class="topbar-left">
-          <button class="icon-btn mobile-only" onclick="toggleSidebar(true)" aria-label="Open menu">☰</button>
-          <div class="page-crumb">
-            <h1 id="pageTitle" class="font-display">Dashboard</h1>
-            <span id="pageSubtitle" class="text-muted">24BuySeven • UAE Retail &amp; Live Commerce</span>
-          </div>
-        </div>
-
-        <div class="topbar-right">
-          <select id="globalBranchSelect" class="select select-compact" onchange="onBranchChange(this.value)" title="Filter by Branch"></select>
-          <span class="sync-badge" id="syncBadge">
+        <div class="bx-topbar-actions">
+          <select id="globalBranchSelect" class="select select-compact" onchange="onBranchChange(this.value)" aria-label="Select Branch"></select>
+          <span class="sync-badge" id="syncBadge" title="Cloud &amp; Offline Sync">
             <span class="dot"></span>
             <span id="syncTextDesktop">Synced</span>
           </span>
-          <div class="user-chip" id="topbarUserChip" title="Active Account"></div>
+          <button class="btn-advance" id="advanceMenuBtn" onclick="toggleAdvanceMenu()">
+            <span>Advance</span> <span aria-hidden="true">▾</span>
+          </button>
         </div>
-      </header>
+      </div>
 
-      <!-- Active Module Viewport -->
-      <main id="erpContent" class="erp-content"></main>
-    </div>
+      <!-- Advance Mega Menu Dropdown -->
+      <div id="advanceMegaMenu" class="mega-menu hidden" role="menu" aria-label="Advance ERP Modules">
+        <div class="mega-menu-inner">
+          <div class="mega-header">
+            <span class="mega-title font-display">Advance Business &amp; Accounting</span>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button class="btn-outline" style="min-height:32px;padding:4px 10px;" onclick="toggleTheme()" id="themeToggleBtn">☀️ Light</button>
+              <button class="btn-outline" style="min-height:32px;padding:4px 10px;" onclick="toggleAdvanceMenu(false)">✕</button>
+            </div>
+          </div>
+          <div id="megaMenuGrid" class="mega-grid"></div>
+        </div>
+      </div>
+    </header>
 
-    <!-- Mobile One-Handed Bottom Navigation -->
-    <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="Mobile Quick Navigation">
-      <div class="mobile-bottom-pill">
-        <button class="mob-pill-btn" id="mob-dashboard" onclick="navigate('dashboard')">
-          <span class="mob-pill-ico">📊</span><span>Home</span>
+    <!-- Main Content Viewport -->
+    <main id="erpContent" class="bx-content"></main>
+
+    <!-- Floating Frosted Bottom Pill Navigation (Exact 4 Core Tabs: Add, Sales, Stock, Report) -->
+    <nav id="mobileBottomNav" class="bx-bottom-nav" aria-label="Core Navigation">
+      <div class="bx-bottom-pill">
+        <button class="bx-pill-btn" id="mob-add" onclick="navigate('add')">
+          <span class="bx-pill-ico">＋</span><span>Add</span>
         </button>
-        <button class="mob-pill-btn" id="mob-sales" onclick="navigate('sales')">
-          <span class="mob-pill-ico">🧾</span><span>Sales</span>
+        <button class="bx-pill-btn" id="mob-sales" onclick="navigate('sales')">
+          <span class="bx-pill-ico">🛒</span><span>Sales</span>
         </button>
-        <button class="mob-pill-btn" id="mob-products" onclick="navigate('products')">
-          <span class="mob-pill-ico">📦</span><span>Stock</span>
+        <button class="bx-pill-btn" id="mob-stock" onclick="navigate('stock')">
+          <span class="bx-pill-ico">📦</span><span>Stock</span>
         </button>
-        <button class="mob-pill-btn" onclick="toggleSidebar(true)">
-          <span class="mob-pill-ico">☰</span><span>Menu</span>
+        <button class="bx-pill-btn" id="mob-report" onclick="navigate('report')">
+          <span class="bx-pill-ico">📊</span><span>Report</span>
         </button>
       </div>
     </nav>

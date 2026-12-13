@@ -295,7 +295,12 @@ window.renderPurchasesModule = function() {
                   <td data-label="Total" class="tabular"><strong>${fmt(p.totalCost)}</strong></td>
                   <td data-label="Paid / Due" class="tabular">${fmt(p.amountPaid)} <span class="${due>0?'text-red':'text-muted'}">(Due: ${fmt(due)})</span></td>
                   <td data-label="Status"><span class="badge ${p.status==='Paid'?'badge-green':'badge-amber'}">${p.status}</span></td>
-                  <td class="cell-actions">${due > 0 ? `<button class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="paySupplier('${p.id}')">Pay Balance</button>` : '-'}</td>
+                  <td class="cell-actions">
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button class="btn-outline" style="padding:5px 10px;font-size:11px;" onclick="openEditPurchaseModal('${p.id}')">Edit</button>
+                      ${due > 0 ? `<button class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="paySupplier('${p.id}')">Pay Balance</button>` : ''}
+                    </div>
+                  </td>
                 </tr>
               `;
             }).join('')}
@@ -372,6 +377,55 @@ function paySupplier(purId) {
   renderApp(true);
 }
 
+function openEditPurchaseModal(purId) {
+  const po = erp.purchases.find(p => p.id === purId);
+  if (!po) return;
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Edit Purchase — ${po.id}</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div><label class="field-label">Supplier</label><select id="epSup" class="select">${erp.suppliers.map(s => `<option value="${s.id}" ${s.id===po.supplierId?'selected':''}>${s.name}</option>`).join('')}</select></div>
+    <div class="grid-2">
+      <div><label class="field-label">Qty Purchased</label><input id="epQty" class="input tabular" type="number" min="1" value="${po.qty}" /></div>
+      <div><label class="field-label">Unit Cost (${erp.settings.currency})</label><input id="epCost" class="input tabular" type="number" value="${po.unitCost}" /></div>
+      <div><label class="field-label">Amount Paid (${erp.settings.currency})</label><input id="epPaid" class="input tabular" type="number" value="${po.amountPaid}" /></div>
+      <div><label class="field-label">Method</label><select id="epMethod" class="select">${['Bank Transfer','Cash','Card'].map(m=>`<option ${po.method===m?'selected':''}>${m}</option>`).join('')}</select></div>
+    </div>
+    <div><label class="field-label">Notes</label><input id="epNotes" class="input" value="${po.notes || ''}" /></div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn-outline text-red" onclick="deletePurchase('${po.id}')">Delete</button>
+      <button class="btn-primary" style="flex:1;" onclick="savePurchaseEdit('${po.id}')">Save Purchase</button>
+    </div>
+  `);
+}
+function savePurchaseEdit(purId) {
+  const po = erp.purchases.find(p => p.id === purId);
+  if (!po) return;
+  const sup = erp.suppliers.find(s => s.id === document.getElementById('epSup').value);
+  const qty = Math.max(1, parseInt(document.getElementById('epQty').value, 10) || 1);
+  const unitCost = parseFloat(document.getElementById('epCost').value) || 0;
+  const totalCost = qty * unitCost;
+  const amountPaid = Math.min(totalCost, Math.max(0, parseFloat(document.getElementById('epPaid').value) || 0));
+  po.supplierId = sup ? sup.id : po.supplierId;
+  po.supplierName = sup ? sup.name : po.supplierName;
+  po.qty = qty;
+  po.unitCost = unitCost;
+  po.totalCost = totalCost;
+  po.amountPaid = amountPaid;
+  po.method = document.getElementById('epMethod').value;
+  po.notes = document.getElementById('epNotes').value.trim();
+  po.status = amountPaid >= totalCost ? 'Paid' : (amountPaid > 0 ? 'Partial' : 'Unpaid');
+  logAudit(`Updated purchase ${po.id}`);
+  closeModal();
+  showToast(`Updated ${po.id}`);
+  renderApp(true);
+}
+function deletePurchase(purId) {
+  erp.purchases = erp.purchases.filter(p => p.id !== purId);
+  logAudit(`Deleted purchase ${purId}`);
+  closeModal();
+  showToast(`Deleted ${purId}`);
+  renderApp(true);
+}
+
 // --- 9. Customers & Wholesale ---
 window.renderCustomersModule = function() {
   const list = erp.customers.filter(c => uiState.custType === 'ALL' || c.type === uiState.custType);
@@ -393,7 +447,7 @@ window.renderCustomersModule = function() {
       </div>
       <div class="table-wrap">
         <table class="erp-table">
-          <thead><tr><th>Customer</th><th>Type</th><th>Contact</th><th>MOQ</th><th>Total Purchases</th><th>Outstanding</th></tr></thead>
+          <thead><tr><th>Customer</th><th>Type</th><th>Contact</th><th>MOQ</th><th>Total Purchases</th><th>Outstanding</th><th>Actions</th></tr></thead>
           <tbody>
             ${list.map(c => {
               const orders = erp.sales.filter(s => s.customerId === c.id);
@@ -407,6 +461,7 @@ window.renderCustomersModule = function() {
                   <td data-label="MOQ" class="tabular">${c.minOrderQty || 1}</td>
                   <td data-label="Purchases" class="tabular"><strong>${fmt(total)}</strong> (${orders.length})</td>
                   <td data-label="Balance" class="tabular ${due>0?'text-red':'text-green'}"><strong>${fmt(due)}</strong></td>
+                  <td class="cell-actions"><button class="btn-outline" style="padding:5px 10px;font-size:11px;" onclick="openEditCustomerModal('${c.id}')">Edit</button></td>
                 </tr>
               `;
             }).join('')}
@@ -420,11 +475,11 @@ window.renderCustomersModule = function() {
 function openAddCustomerModal() {
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;"><strong class="font-display">Add Customer</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
-    <input id="ncName" class="input" placeholder="Customer / Company Name" />
-    <select id="ncType" class="select"><option value="Retail">Retail Customer</option><option value="Wholesale">Wholesale / Bulk Customer</option></select>
-    <input id="ncEmail" class="input" placeholder="Email" />
-    <input id="ncPhone" class="input" placeholder="Phone" />
-    <input id="ncAddr" class="input" placeholder="Address" />
+    <div><label class="field-label">Customer / Company Name</label><input id="ncName" class="input" placeholder="Customer / Company Name" /></div>
+    <div><label class="field-label">Type</label><select id="ncType" class="select"><option value="Retail">Retail Customer</option><option value="Wholesale">Wholesale / Bulk Customer</option></select></div>
+    <div><label class="field-label">Email</label><input id="ncEmail" class="input" placeholder="Email" /></div>
+    <div><label class="field-label">Phone</label><input id="ncPhone" class="input" placeholder="Phone" /></div>
+    <div><label class="field-label">Address</label><input id="ncAddr" class="input" placeholder="Address" /></div>
     <button class="btn-primary w-full" onclick="createCustomer()">Save Customer</button>
   `);
 }
@@ -444,6 +499,49 @@ function createCustomer() {
   showToast('Customer added');
   renderApp(true);
 }
+function openEditCustomerModal(id) {
+  const c = erp.customers.find(x => x.id === id);
+  if (!c) return;
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Edit Customer — ${c.id}</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div><label class="field-label">Customer / Company Name</label><input id="ecName" class="input" value="${c.name}" /></div>
+    <div class="grid-2">
+      <div><label class="field-label">Type</label><select id="ecType" class="select"><option value="Retail" ${c.type==='Retail'?'selected':''}>Retail</option><option value="Wholesale" ${c.type==='Wholesale'?'selected':''}>Wholesale</option></select></div>
+      <div><label class="field-label">Min Order Qty</label><input id="ecMoq" class="input tabular" type="number" value="${c.minOrderQty || 1}" /></div>
+      <div><label class="field-label">Email</label><input id="ecEmail" class="input" value="${c.email}" /></div>
+      <div><label class="field-label">Phone</label><input id="ecPhone" class="input" value="${c.phone}" /></div>
+    </div>
+    <div><label class="field-label">Address</label><input id="ecAddr" class="input" value="${c.address}" /></div>
+    <div style="display:flex;gap:8px;">
+      ${erp.customers.length > 1 ? `<button class="btn-outline text-red" onclick="deleteCustomer('${c.id}')">Delete</button>` : ''}
+      <button class="btn-primary" style="flex:1;" onclick="saveCustomerEdit('${c.id}')">Save Customer</button>
+    </div>
+  `);
+}
+function saveCustomerEdit(id) {
+  const c = erp.customers.find(x => x.id === id);
+  if (!c) return;
+  const name = document.getElementById('ecName').value.trim();
+  if (!name) { showToast('Name required'); return; }
+  c.name = name;
+  c.type = document.getElementById('ecType').value;
+  c.minOrderQty = Math.max(1, parseInt(document.getElementById('ecMoq').value, 10) || 1);
+  c.email = document.getElementById('ecEmail').value.trim() || '-';
+  c.phone = document.getElementById('ecPhone').value.trim() || '-';
+  c.address = document.getElementById('ecAddr').value.trim() || '-';
+  logAudit(`Updated customer ${id}: ${name}`);
+  closeModal();
+  showToast('Customer updated');
+  renderApp(true);
+}
+function deleteCustomer(id) {
+  if (erp.customers.length <= 1) return;
+  erp.customers = erp.customers.filter(x => x.id !== id);
+  logAudit(`Deleted customer ${id}`);
+  closeModal();
+  showToast('Customer removed');
+  renderApp(true);
+}
 
 // --- 11. Investors & Cash Flow Ledger ---
 window.renderInvestorsModule = function() {
@@ -454,11 +552,14 @@ window.renderInvestorsModule = function() {
           <h2 class="card-title">Investors &amp; Shareholders</h2>
           <div class="text-muted">Capital contributions, ownership %, profit distributions &amp; withdrawals</div>
         </div>
-        <button class="btn-primary" onclick="openCashTxModal()">+ Record Capital / Cash Tx</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn-outline" onclick="openAddInvestorModal()">+ Add Investor</button>
+          <button class="btn-primary" onclick="openCashTxModal()">+ Capital / Cash Tx</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table class="erp-table">
-          <thead><tr><th>Investor</th><th>Share %</th><th>Initial Capital</th><th>Added</th><th>Withdrawn</th><th>Profit Dist.</th><th>Current Balance</th></tr></thead>
+          <thead><tr><th>Investor</th><th>Share %</th><th>Initial Capital</th><th>Added</th><th>Withdrawn</th><th>Profit Dist.</th><th>Current Balance</th><th>Actions</th></tr></thead>
           <tbody>
             ${erp.investors.map(inv => {
               const bal = inv.initialCapital + inv.contributions - inv.withdrawals + inv.profitDistributed;
@@ -471,6 +572,7 @@ window.renderInvestorsModule = function() {
                   <td data-label="Withdrawn" class="tabular text-red">- ${fmt(inv.withdrawals)}</td>
                   <td data-label="Profit" class="tabular text-gold">+ ${fmt(inv.profitDistributed)}</td>
                   <td data-label="Balance" class="tabular"><strong>${fmt(bal)}</strong></td>
+                  <td class="cell-actions"><button class="btn-outline" style="padding:5px 10px;font-size:11px;" onclick="openEditInvestorModal('${inv.id}')">Edit</button></td>
                 </tr>
               `;
             }).join('')}
@@ -483,7 +585,7 @@ window.renderInvestorsModule = function() {
       <div class="card-header"><h2 class="card-title">Cash Flow &amp; Custody Ledger</h2><span class="text-muted">Tracks who added, holds, received, or spent money</span></div>
       <div class="table-wrap">
         <table class="erp-table">
-          <thead><tr><th>Date</th><th>Type</th><th>Person Responsible</th><th>Currently Held By</th><th>Amount</th><th>Note</th></tr></thead>
+          <thead><tr><th>Date</th><th>Type</th><th>Person Responsible</th><th>Currently Held By</th><th>Amount</th><th>Note</th><th>Actions</th></tr></thead>
           <tbody>
             ${erp.cashLedger.map(c => `
               <tr>
@@ -493,6 +595,7 @@ window.renderInvestorsModule = function() {
                 <td data-label="Held By">${c.holder}</td>
                 <td data-label="Amount" class="tabular ${c.amount>=0?'text-green':'text-red'}"><strong>${c.amount>=0?'+ ':''}${fmt(c.amount)}</strong></td>
                 <td data-label="Note" class="text-muted">${c.note}</td>
+                <td class="cell-actions"><button class="btn-outline" style="padding:5px 10px;font-size:11px;" onclick="openEditCashModal('${c.id}')">Edit</button></td>
               </tr>
             `).join('')}
           </tbody>
@@ -502,20 +605,129 @@ window.renderInvestorsModule = function() {
   `;
 };
 
+function openAddInvestorModal() {
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Add Investor / Shareholder</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div><label class="field-label">Investor Name</label><input id="niName" class="input" placeholder="Full Name" /></div>
+    <div class="grid-2">
+      <div><label class="field-label">Email</label><input id="niEmail" class="input" placeholder="Email" /></div>
+      <div><label class="field-label">Phone</label><input id="niPhone" class="input" placeholder="+971..." /></div>
+      <div><label class="field-label">Share %</label><input id="niShare" class="input tabular" type="number" placeholder="10" /></div>
+      <div><label class="field-label">Initial Capital (${erp.settings.currency})</label><input id="niCap" class="input tabular" type="number" placeholder="5000" /></div>
+    </div>
+    <button class="btn-primary w-full" onclick="createInvestor()">Save Investor</button>
+  `);
+}
+function createInvestor() {
+  const name = document.getElementById('niName').value.trim();
+  if (!name) return;
+  erp.investors.push({
+    id: 'INVST-' + String(erp.investors.length + 10),
+    name,
+    email: document.getElementById('niEmail').value.trim() || '-',
+    contact: document.getElementById('niPhone').value.trim() || '-',
+    sharePct: parseFloat(document.getElementById('niShare').value) || 0,
+    initialCapital: parseFloat(document.getElementById('niCap').value) || 0,
+    contributions: 0, withdrawals: 0, profitDistributed: 0, startDate: todayDate()
+  });
+  logAudit(`Added investor: ${name}`);
+  closeModal();
+  showToast('Investor added');
+  renderApp(true);
+}
+function openEditInvestorModal(id) {
+  const inv = erp.investors.find(x => x.id === id);
+  if (!inv) return;
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Edit Investor — ${inv.id}</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div><label class="field-label">Investor Name</label><input id="eiName" class="input" value="${inv.name}" /></div>
+    <div class="grid-2">
+      <div><label class="field-label">Email</label><input id="eiEmail" class="input" value="${inv.email}" /></div>
+      <div><label class="field-label">Phone</label><input id="eiPhone" class="input" value="${inv.contact}" /></div>
+      <div><label class="field-label">Share %</label><input id="eiShare" class="input tabular" type="number" value="${inv.sharePct}" /></div>
+      <div><label class="field-label">Initial Capital</label><input id="eiCap" class="input tabular" type="number" value="${inv.initialCapital}" /></div>
+      <div><label class="field-label">Contributions</label><input id="eiContrib" class="input tabular" type="number" value="${inv.contributions}" /></div>
+      <div><label class="field-label">Withdrawals</label><input id="eiWith" class="input tabular" type="number" value="${inv.withdrawals}" /></div>
+    </div>
+    <div style="display:flex;gap:8px;">
+      ${erp.investors.length > 1 ? `<button class="btn-outline text-red" onclick="deleteInvestor('${inv.id}')">Delete</button>` : ''}
+      <button class="btn-primary" style="flex:1;" onclick="saveInvestorEdit('${inv.id}')">Save Investor</button>
+    </div>
+  `);
+}
+function saveInvestorEdit(id) {
+  const inv = erp.investors.find(x => x.id === id);
+  if (!inv) return;
+  inv.name = document.getElementById('eiName').value.trim() || inv.name;
+  inv.email = document.getElementById('eiEmail').value.trim() || '-';
+  inv.contact = document.getElementById('eiPhone').value.trim() || '-';
+  inv.sharePct = parseFloat(document.getElementById('eiShare').value) || 0;
+  inv.initialCapital = parseFloat(document.getElementById('eiCap').value) || 0;
+  inv.contributions = parseFloat(document.getElementById('eiContrib').value) || 0;
+  inv.withdrawals = parseFloat(document.getElementById('eiWith').value) || 0;
+  logAudit(`Updated investor ${id}: ${inv.name}`);
+  closeModal();
+  showToast('Investor updated');
+  renderApp(true);
+}
+function deleteInvestor(id) {
+  if (erp.investors.length <= 1) return;
+  erp.investors = erp.investors.filter(x => x.id !== id);
+  logAudit(`Deleted investor ${id}`);
+  closeModal();
+  showToast('Investor removed');
+  renderApp(true);
+}
+
+function openEditCashModal(id) {
+  const c = erp.cashLedger.find(x => x.id === id);
+  if (!c) return;
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Edit Cash Entry — ${c.id}</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div><label class="field-label">Person Responsible</label><input id="ecPerson" class="input" value="${c.person}" /></div>
+    <div><label class="field-label">Currently Held By</label><input id="ecHolder" class="input" value="${c.holder}" /></div>
+    <div><label class="field-label">Signed Amount (${erp.settings.currency})</label><input id="ecAmt" class="input tabular" type="number" value="${c.amount}" /></div>
+    <div><label class="field-label">Note</label><input id="ecNote" class="input" value="${c.note}" /></div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn-outline text-red" onclick="deleteCashEntry('${c.id}')">Delete</button>
+      <button class="btn-primary" style="flex:1;" onclick="saveCashEdit('${c.id}')">Save Entry</button>
+    </div>
+  `);
+}
+function saveCashEdit(id) {
+  const c = erp.cashLedger.find(x => x.id === id);
+  if (!c) return;
+  c.person = document.getElementById('ecPerson').value.trim() || c.person;
+  c.holder = document.getElementById('ecHolder').value.trim() || c.holder;
+  c.amount = parseFloat(document.getElementById('ecAmt').value) || 0;
+  c.note = document.getElementById('ecNote').value.trim() || c.note;
+  logAudit(`Edited cash entry ${id}`);
+  closeModal();
+  showToast('Cash entry updated');
+  renderApp(true);
+}
+function deleteCashEntry(id) {
+  erp.cashLedger = erp.cashLedger.filter(x => x.id !== id);
+  logAudit(`Deleted cash entry ${id}`);
+  closeModal();
+  showToast('Cash entry deleted');
+  renderApp(true);
+}
+
 function openCashTxModal() {
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;"><strong class="font-display">Record Cash / Investor Transaction</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
-    <select id="ctType" class="select">
+    <div><label class="field-label">Transaction Type</label><select id="ctType" class="select">
       <option value="Contribution">Additional Investment / Cash Added</option>
       <option value="Withdrawal">Investor Withdrawal</option>
       <option value="Profit Distribution">Profit Distribution</option>
       <option value="Expense">Business Expense</option>
       <option value="Cash Transfer">Cash Transfer</option>
-    </select>
-    <select id="ctInv" class="select">${erp.investors.map(i => `<option value="${i.id}">${i.name} (${i.sharePct}%)</option>`).join('')}</select>
-    <input id="ctAmt" class="input" type="number" placeholder="Amount (AED)" />
-    <input id="ctHolder" class="input" placeholder="Who holds / receives the money?" value="Main Owner (Bank)" />
-    <input id="ctNote" class="input" placeholder="Description / Reason" />
+    </select></div>
+    <div><label class="field-label">Investor</label><select id="ctInv" class="select">${erp.investors.map(i => `<option value="${i.id}">${i.name} (${i.sharePct}%)</option>`).join('')}</select></div>
+    <div><label class="field-label">Amount (${erp.settings.currency})</label><input id="ctAmt" class="input tabular" type="number" placeholder="0.0" /></div>
+    <div><label class="field-label">Held By / Recipient</label><input id="ctHolder" class="input" placeholder="Who holds / receives the money?" value="Main Owner (Bank)" /></div>
+    <div><label class="field-label">Note</label><input id="ctNote" class="input" placeholder="Description / Reason" /></div>
     <button class="btn-primary w-full" onclick="submitCashTx()">Record Transaction</button>
   `);
 }
@@ -563,7 +775,12 @@ window.renderUsersModule = function() {
                 <td data-label="Role"><span class="badge badge-gold">${window.ROLE_META[u.role]?.label || u.role}</span></td>
                 <td data-label="Branch">${u.branchId === 'ALL' ? 'All Branches' : (erp.branches.find(b => b.id === u.branchId)?.name || u.branchId)}</td>
                 <td data-label="Status"><span class="badge ${u.status==='Active'?'badge-green':'badge-red'}">${u.status}</span></td>
-                <td class="cell-actions">${u.email.toLowerCase() === window.MAIN_ADMIN_EMAIL.toLowerCase() ? '<span class="text-muted">Protected Owner</span>' : `<button class="btn-outline" onclick="toggleUserStatus('${u.id}')">${u.status==='Active'?'Disable':'Reactivate'}</button>`}</td>
+                <td class="cell-actions">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button class="btn-outline" style="padding:5px 10px;font-size:11px;" onclick="openEditUserModal('${u.id}')">Edit</button>
+                    ${u.email.toLowerCase() === window.MAIN_ADMIN_EMAIL.toLowerCase() ? '<span class="badge badge-gold">Protected Owner</span>' : `<button class="btn-outline" style="padding:5px 10px;font-size:11px;" onclick="toggleUserStatus('${u.id}')">${u.status==='Active'?'Disable':'Reactivate'}</button>`}
+                  </div>
+                </td>
               </tr>
             `).join('')}
           </tbody>
@@ -588,19 +805,21 @@ window.renderUsersModule = function() {
 function openAddUserModal() {
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;"><strong class="font-display">Create Staff / Partner Account</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
-    <input id="nuName" class="input" placeholder="Full Name" />
-    <input id="nuEmail" class="input" placeholder="Email" />
-    <input id="nuPhone" class="input" placeholder="Phone" />
-    <select id="nuRole" class="select">
-      <option value="branch_manager">Branch Manager</option>
-      <option value="cashier">Shop Employee / Cashier</option>
-      <option value="inventory_manager">Inventory Manager</option>
-      <option value="wholesale_customer">Wholesale Customer</option>
-      <option value="supplier">Supplier</option>
-      <option value="investor">Investor / Shareholder</option>
-    </select>
-    <select id="nuBranch" class="select"><option value="ALL">All Branches</option>${erp.branches.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}</select>
-    <input id="nuPass" class="input" type="password" value="demo123" placeholder="Initial Password" />
+    <div><label class="field-label">Full Name</label><input id="nuName" class="input" placeholder="Full Name" /></div>
+    <div class="grid-2">
+      <div><label class="field-label">Email</label><input id="nuEmail" class="input" placeholder="Email" /></div>
+      <div><label class="field-label">Phone</label><input id="nuPhone" class="input" placeholder="Phone" /></div>
+      <div><label class="field-label">Role</label><select id="nuRole" class="select">
+        <option value="branch_manager">Branch Manager</option>
+        <option value="cashier">Shop Employee / Cashier</option>
+        <option value="inventory_manager">Inventory Manager</option>
+        <option value="wholesale_customer">Wholesale Customer</option>
+        <option value="supplier">Supplier</option>
+        <option value="investor">Investor / Shareholder</option>
+      </select></div>
+      <div><label class="field-label">Assigned Branch</label><select id="nuBranch" class="select"><option value="ALL">All Branches</option>${erp.branches.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}</select></div>
+    </div>
+    <div><label class="field-label">Initial Password</label><input id="nuPass" class="input" type="password" value="demo123" placeholder="Initial Password" /></div>
     <button class="btn-primary w-full" onclick="createUser()">Create Account</button>
   `);
 }
@@ -619,6 +838,59 @@ function createUser() {
   logAudit(`Created user account ${name} (${email})`);
   closeModal();
   showToast('User created');
+  renderApp(true);
+}
+
+function openEditUserModal(uid) {
+  const u = erp.users.find(x => x.id === uid);
+  if (!u) return;
+  const isOwner = u.email.toLowerCase() === window.MAIN_ADMIN_EMAIL.toLowerCase();
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;"><strong class="font-display">Edit User — ${u.id}</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div><label class="field-label">Full Name</label><input id="euName" class="input" value="${u.name}" /></div>
+    <div class="grid-2">
+      <div><label class="field-label">Email</label><input id="euEmail" class="input" value="${u.email}" ${isOwner ? 'readonly' : ''} /></div>
+      <div><label class="field-label">Phone</label><input id="euPhone" class="input" value="${u.phone}" /></div>
+      <div><label class="field-label">Role</label><select id="euRole" class="select" ${isOwner ? 'disabled' : ''}>
+        ${Object.keys(window.ROLE_META).map(r => `<option value="${r}" ${u.role===r?'selected':''}>${window.ROLE_META[r].label}</option>`).join('')}
+      </select></div>
+      <div><label class="field-label">Assigned Branch</label><select id="euBranch" class="select"><option value="ALL" ${u.branchId==='ALL'?'selected':''}>All Branches</option>${erp.branches.map(b => `<option value="${b.id}" ${u.branchId===b.id?'selected':''}>${b.name}</option>`).join('')}</select></div>
+    </div>
+    <div><label class="field-label">Password (leave blank to keep current)</label><input id="euPass" class="input" type="password" placeholder="••••••••" /></div>
+    <div style="display:flex;gap:8px;">
+      ${!isOwner ? `<button class="btn-outline text-red" onclick="deleteUser('${u.id}')">Delete</button>` : ''}
+      <button class="btn-primary" style="flex:1;" onclick="saveUserEdit('${u.id}')">Save User</button>
+    </div>
+  `);
+}
+
+function saveUserEdit(uid) {
+  const u = erp.users.find(x => x.id === uid);
+  if (!u) return;
+  const isOwner = u.email.toLowerCase() === window.MAIN_ADMIN_EMAIL.toLowerCase();
+  u.name = document.getElementById('euName').value.trim() || u.name;
+  u.phone = document.getElementById('euPhone').value.trim() || '-';
+  if (!isOwner) {
+    const newEmail = document.getElementById('euEmail').value.trim().toLowerCase();
+    if (newEmail && newEmail !== window.MAIN_ADMIN_EMAIL.toLowerCase()) u.email = newEmail;
+    u.role = document.getElementById('euRole').value;
+  }
+  u.branchId = document.getElementById('euBranch').value;
+  const newPass = document.getElementById('euPass').value;
+  if (newPass) u.passwordHash = newPass;
+  logAudit(`Updated user ${u.name}`);
+  closeModal();
+  showToast(`Updated ${u.name}`);
+  renderApp(true);
+}
+
+function deleteUser(uid) {
+  const u = erp.users.find(x => x.id === uid);
+  if (!u || u.email.toLowerCase() === window.MAIN_ADMIN_EMAIL.toLowerCase()) return;
+  erp.users = erp.users.filter(x => x.id !== uid);
+  logAudit(`Deleted user ${u.name}`);
+  closeModal();
+  showToast(`Deleted ${u.name}`);
   renderApp(true);
 }
 

@@ -1266,7 +1266,10 @@ function renderBranches() {
       <div class="kpi-grid-2">
         ${erp.branches.map(b => `
           <div class="card" style="background:var(--bg-elevated);">
-            <span class="badge badge-gold">${b.id}</span>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="badge badge-gold">${b.id}</span>
+              <button class="btn-outline" style="min-height:28px;padding:2px 8px;font-size:11px;" onclick="openEditBranchModal('${b.id}')">Edit</button>
+            </div>
             <h3 class="font-display" style="margin:6px 0 2px;font-size:15px;">${b.name}</h3>
             <div class="text-muted">${b.location} • Mgr: ${b.manager}</div>
             <div style="margin-top:8px;font-size:12px;">Cash: <strong class="text-green tabular">${fmt(b.cashBalance)}</strong></div>
@@ -1321,8 +1324,55 @@ function createBranch() {
   const id = 'BR-0' + (erp.branches.length + 1);
   erp.branches.push({ id, name, location: document.getElementById('nbLoc').value.trim() || 'UAE', address: '-', manager: document.getElementById('nbMgr').value.trim() || 'Main Owner', phone: erp.settings.phone, cashBalance: parseFloat(document.getElementById('nbCash').value) || 0 });
   erp.products.forEach(p => p.branchStock[id] = 0);
+  logAudit(`Created branch ${id}: ${name}`);
   closeModal();
   showToast('Branch added');
+  renderApp(true);
+}
+function openEditBranchModal(id) {
+  const b = erp.branches.find(x => x.id === id);
+  if (!b) return;
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;"><strong class="font-display">Edit Branch — ${b.id}</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div><label class="field-label">Branch Name</label><input id="ebName" class="input" value="${b.name}" /></div>
+    <div class="grid-2">
+      <div><label class="field-label">Location</label><input id="ebLoc" class="input" value="${b.location}" /></div>
+      <div><label class="field-label">Manager</label><input id="ebMgr" class="input" value="${b.manager}" /></div>
+    </div>
+    <div><label class="field-label">Address</label><input id="ebAddr" class="input" value="${b.address || ''}" /></div>
+    <div class="grid-2">
+      <div><label class="field-label">Phone</label><input id="ebPhone" class="input" value="${b.phone || ''}" /></div>
+      <div><label class="field-label">Cash Balance (${erp.settings.currency})</label><input id="ebCash" class="input tabular" type="number" value="${b.cashBalance}" /></div>
+    </div>
+    <div style="display:flex;gap:8px;">
+      ${erp.branches.length > 1 ? `<button class="btn-outline text-red" onclick="deleteBranch('${b.id}')">Delete</button>` : ''}
+      <button class="btn-primary" style="flex:1;" onclick="saveBranchEdit('${b.id}')">Save Branch</button>
+    </div>
+  `);
+}
+function saveBranchEdit(id) {
+  const b = erp.branches.find(x => x.id === id);
+  if (!b) return;
+  const name = document.getElementById('ebName').value.trim();
+  if (!name) { showToast('Branch name required'); return; }
+  b.name = name;
+  b.location = document.getElementById('ebLoc').value.trim() || 'UAE';
+  b.manager = document.getElementById('ebMgr').value.trim() || 'Main Owner';
+  b.address = document.getElementById('ebAddr').value.trim() || '-';
+  b.phone = document.getElementById('ebPhone').value.trim() || '-';
+  b.cashBalance = parseFloat(document.getElementById('ebCash').value) || 0;
+  logAudit(`Updated branch ${id}: ${name}`);
+  closeModal();
+  showToast('Branch updated');
+  renderApp(true);
+}
+function deleteBranch(id) {
+  if (erp.branches.length <= 1) return;
+  erp.branches = erp.branches.filter(x => x.id !== id);
+  if (erp.selectedBranchId === id) erp.selectedBranchId = 'ALL';
+  logAudit(`Deleted branch ${id}`);
+  closeModal();
+  showToast('Branch removed');
   renderApp(true);
 }
 function openTransferModal() {

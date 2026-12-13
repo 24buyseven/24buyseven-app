@@ -16,7 +16,14 @@ let authTab = 'login';
 let pendingImg = '';
 let addCart = [{ sku: 'SKU-001', qty: 1 }];
 let uiState = {
-  addMode: 'sale',      // 'sale' | 'expense'
+  addTabMode: 'add',    // 'add' | 'edit' (Product Add/Edit)
+  editProductSku: '',
+  addSizeEnabled: false,
+  addMode: 'sale',      // 'sale' | 'expense' (on Sales tab)
+  saleSelectedSku: 'SKU-001',
+  saleQty: 1,
+  saleCustomTotal: '',
+  saleShowCustomer: false,
   chartMode: 'sales',   // 'sales' | 'profit'
   prodSearch: '',
   prodCat: 'ALL',
@@ -541,23 +548,267 @@ function renderReport() {
   `;
 }
 
-// 2. ADD (Unified Sale | Expense Entry with Clear Labels)
+// 2. ADD TAB (Exact BusinessX UI: Add | Edit Product with Camera/Gallery, Item ID AUTO, Item Name, + Add Size, Quantity, Cost/Selling Price, Tax %, SAVE)
 function renderAdd() {
-  const defaultBr = erp.selectedBranchId !== 'ALL' ? erp.selectedBranchId : erp.branches[0].id;
-  const canProfit = roleMeta().canSeeProfit;
+  const isEdit = uiState.addTabMode === 'edit';
+  const editProd = isEdit ? (erp.products.find(p => p.sku === uiState.editProductSku) || erp.products[0]) : null;
+  if (isEdit && editProd && !pendingImg) pendingImg = editProd.image || '';
 
-  if (uiState.addMode === 'expense') {
-    return `
-      <div class="seg-toggle">
-        <button class="seg-btn" onclick="uiState.addMode='sale'; renderApp(false)">Sale</button>
-        <button class="seg-btn active-red" onclick="uiState.addMode='expense'; renderApp(false)">Expense</button>
-      </div>
-      <div class="card" style="display:flex;flex-direction:column;gap:12px;">
-        <h2 class="card-title">Record Business Expense</h2>
+  const nextId = isEdit ? editProd.sku : ('SKU-' + String(erp.products.length + 1).padStart(3, '0'));
+  const curImg = pendingImg || (editProd ? editProd.image : '') || window.FALLBACK_IMG;
+  const curQty = editProd ? getProductStock(editProd) : 1;
+
+  return `
+    <div class="seg-toggle">
+      <button class="seg-btn ${!isEdit?'active-gold':''}" onclick="uiState.addTabMode='add'; pendingImg=''; renderApp(false)">Add</button>
+      <button class="seg-btn ${isEdit?'active-gold':''}" onclick="uiState.addTabMode='edit'; uiState.editProductSku=erp.products[0].sku; pendingImg=''; renderApp(false)">Edit</button>
+    </div>
+
+    <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+      ${isEdit ? `
         <div>
-          <label class="field-label" for="expBranch">Branch</label>
-          <select id="expBranch" class="select">${erp.branches.map(b => `<option value="${b.id}" ${b.id===defaultBr?'selected':''}>${b.name}</option>`).join('')}</select>
+          <label class="field-label" for="editSelectProd">Select Item to Edit</label>
+          <select id="editSelectProd" class="select" onchange="uiState.editProductSku=this.value; pendingImg=''; renderApp(false)">
+            ${erp.products.map(p => `<option value="${p.sku}" ${p.sku===editProd.sku?'selected':''}>${p.sku} • ${p.name}</option>`).join('')}
+          </select>
         </div>
+      ` : ''}
+
+      <div style="display:flex;align-items:center;gap:14px;">
+        <img id="mProdImgPrev" src="${curImg}" alt="Product Preview" class="thumb-lg" style="width:68px;height:68px;border-radius:14px;" />
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--gold);cursor:pointer;font-size:13px;">
+            <span>📷</span><span>Camera</span>
+            <input type="file" accept="image/*" capture="environment" onchange="handleImgUpload(this)" style="display:none;" />
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--gold);cursor:pointer;font-size:13px;">
+            <span>🖼️</span><span>Gallery</span>
+            <input type="file" accept="image/*" onchange="handleImgUpload(this)" style="display:none;" />
+          </label>
+        </div>
+      </div>
+
+      <div>
+        <label class="field-label" for="addItemId">Item ID</label>
+        <div style="position:relative;">
+          <input id="addItemId" class="input tabular" value="${nextId}" ${isEdit ? 'readonly' : ''} />
+          <span style="position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:11px;font-weight:700;color:var(--gold);">AUTO</span>
+        </div>
+      </div>
+
+      <div>
+        <label class="field-label" for="addItemName">Item Name</label>
+        <input id="addItemName" class="input" placeholder="e.g. Classic Chronograph Watch" value="${editProd ? editProd.name : ''}" />
+      </div>
+
+      <div>
+        <button class="btn-ghost" style="padding:2px 0;color:var(--gold);font-size:12px;" onclick="uiState.addSizeEnabled=!uiState.addSizeEnabled; renderApp(false)">
+          ${uiState.addSizeEnabled ? '− Hide Size / Variant' : '+ Add Size / Variant'}
+        </button>
+        ${uiState.addSizeEnabled ? `
+          <div style="margin-top:6px;">
+            <label class="field-label" for="addItemSize">Size / Variant</label>
+            <input id="addItemSize" class="input" placeholder="e.g. M, L, XL or 42mm" value="${editProd ? (editProd.description || '') : ''}" />
+          </div>
+        ` : ''}
+      </div>
+
+      <div>
+        <label class="field-label" for="addItemQty">Quantity</label>
+        <input id="addItemQty" class="input tabular" type="number" min="0" value="${curQty}" />
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="addItemCost">Cost Price (${erp.settings.currency})</label>
+          <input id="addItemCost" class="input tabular" type="number" step="0.1" placeholder="0.0" value="${editProd ? editProd.purchasePrice : ''}" />
+        </div>
+        <div>
+          <label class="field-label" for="addItemSell">Selling Price (${erp.settings.currency})</label>
+          <input id="addItemSell" class="input tabular" type="number" step="0.1" placeholder="0.0" value="${editProd ? editProd.sellingPrice : ''}" />
+        </div>
+      </div>
+
+      <div>
+        <label class="field-label" for="addItemTax">Tax Percent (%)</label>
+        <input id="addItemTax" class="input tabular" type="number" value="0" />
+      </div>
+
+      <div class="text-muted" style="font-size:11px;">Ignore taxes if already included in cost price.</div>
+
+      <button class="btn-primary w-full" onclick="saveAddTabProduct('${isEdit ? editProd.sku : ''}')">SAVE</button>
+    </div>
+  `;
+}
+
+function saveAddTabProduct(existingSku) {
+  const name = (document.getElementById('addItemName').value || '').trim();
+  const cost = parseFloat(document.getElementById('addItemCost').value) || 0;
+  const sell = parseFloat(document.getElementById('addItemSell').value) || 0;
+  const qty = parseInt(document.getElementById('addItemQty').value, 10) || 0;
+  const sizeEl = document.getElementById('addItemSize');
+  const desc = sizeEl ? sizeEl.value.trim() : '';
+  const targetBranch = erp.selectedBranchId !== 'ALL' ? erp.selectedBranchId : erp.branches[0].id;
+
+  if (!name || sell <= 0) {
+    showToast('Enter Item Name and Selling Price');
+    return;
+  }
+
+  if (existingSku) {
+    const p = erp.products.find(x => x.sku === existingSku);
+    p.name = name;
+    p.purchasePrice = cost;
+    p.sellingPrice = sell;
+    p.wholesalePrice = Math.round(sell * 0.75);
+    if (desc) p.description = desc;
+    if (pendingImg) p.image = pendingImg;
+    p.branchStock[targetBranch] = qty;
+    p.updatedAt = nowStr();
+    logAudit(`Updated ${existingSku}: ${name}`);
+    showToast(`${existingSku} updated`);
+  } else {
+    const sku = (document.getElementById('addItemId').value || '').trim() || ('SKU-' + String(erp.products.length + 1).padStart(3, '0'));
+    const branchStock = {};
+    erp.branches.forEach(b => branchStock[b.id] = 0);
+    branchStock[targetBranch] = qty;
+    erp.products.unshift({
+      sku,
+      barcode: String(Date.now()).slice(-12),
+      name,
+      brand: '247 Studio',
+      category: 'Watches',
+      description: desc || '24BuySeven item',
+      image: pendingImg || window.FALLBACK_IMG,
+      supplierId: erp.suppliers[0]?.id || 'SUP-01',
+      purchasePrice: cost,
+      sellingPrice: sell,
+      wholesalePrice: Math.round(sell * 0.75),
+      minStock: 5,
+      status: 'Active',
+      branchStock,
+      totalPurchased: qty,
+      totalSold: 0,
+      createdAt: nowStr(),
+      updatedAt: nowStr()
+    });
+    logAudit(`Added product ${sku}: ${name}`);
+    showToast(`${sku} saved to Stock`);
+  }
+  pendingImg = '';
+  navigate('stock');
+}
+
+// 3. SALES TAB (Exact BusinessX UI: Total sale till now card + Sale|Expense form + SOLD button + Today's Sales list)
+function renderSales() {
+  const brId = erp.selectedBranchId;
+  const canProfit = roleMeta().canSeeProfit;
+  const branchSales = erp.sales.filter(s => brId === 'ALL' || s.branchId === brId);
+  const branchExp = erp.expenses.filter(e => brId === 'ALL' || e.branchId === brId);
+
+  let totalSales = 0, totalCogs = 0;
+  branchSales.forEach(s => {
+    const f = getSaleFinancials(s);
+    totalSales += f.total;
+    totalCogs += f.cogs;
+  });
+  const totalExpenses = branchExp.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  const netProfit = totalSales - totalCogs - totalExpenses;
+
+  const selProd = erp.products.find(p => p.sku === uiState.saleSelectedSku) || erp.products[0];
+  const calcTotal = selProd ? (selProd.sellingPrice * uiState.saleQty) : 0;
+  const displayTotal = uiState.saleCustomTotal !== '' ? uiState.saleCustomTotal : calcTotal;
+  const defaultBr = brId !== 'ALL' ? brId : erp.branches[0].id;
+
+  const q = uiState.salesSearch.toLowerCase();
+  const combined = [
+    ...branchSales.map(s => ({ ...s, _kind: 'sale' })),
+    ...branchExp.map(e => ({ ...e, _kind: 'expense' }))
+  ].filter(item => {
+    if (uiState.salesFilter === 'Paid' && (item._kind !== 'sale' || item.status !== 'Paid')) return false;
+    if (uiState.salesFilter === 'Unpaid' && (item._kind !== 'sale' || (item.status !== 'Unpaid' && item.status !== 'Partial'))) return false;
+    if (uiState.salesFilter === 'Online' && (item._kind !== 'sale' || item.channel !== 'Online')) return false;
+    if (uiState.salesFilter === 'Offline' && (item._kind !== 'sale' || item.channel !== 'Offline')) return false;
+    if (q && !JSON.stringify(item).toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  return `
+    <!-- Top Summary Card (Total sale till now / EXPENSES / NET PROFIT) -->
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+      <div>
+        <div class="kpi-label">Total sale till now</div>
+        <div class="font-display tabular" style="font-size:24px;font-weight:800;color:var(--gold);margin-top:2px;">${fmt(totalSales)}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;">Expenses</div>
+        <div class="font-display tabular text-red" style="font-size:13px;font-weight:700;">${fmt(totalExpenses)}</div>
+        <div style="font-size:10px;color:var(--text-muted);text-transform:uppercase;margin-top:4px;">Net Profit</div>
+        <div class="font-display tabular text-green" style="font-size:13px;font-weight:700;">${canProfit ? fmt(netProfit) : 'Hidden'}</div>
+      </div>
+    </div>
+
+    <!-- Main Sale / Expense Entry Card -->
+    <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="seg-toggle">
+        <button class="seg-btn ${uiState.addMode==='sale'?'active-gold':''}" onclick="uiState.addMode='sale'; renderApp(false)">Sale</button>
+        <button class="seg-btn ${uiState.addMode==='expense'?'active-red':''}" onclick="uiState.addMode='expense'; renderApp(false)">Expense</button>
+      </div>
+
+      ${uiState.addMode === 'sale' ? `
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <div class="font-display" style="font-size:15px;font-weight:700;">Sold details</div>
+            <div class="text-muted" style="font-size:11px;">Tap the date to back-date.</div>
+          </div>
+          <input id="saleDate" class="input" type="date" value="${todayDate()}" style="width:auto;min-height:34px;padding:4px 10px;font-size:12px;border-radius:999px;" aria-label="Sale Date" />
+        </div>
+
+        <div>
+          <label class="field-label" for="saleProdSelect">Product</label>
+          <select id="saleProdSelect" class="select" onchange="uiState.saleSelectedSku=this.value; uiState.saleCustomTotal=''; renderApp(false)">
+            ${erp.products.map(p => `<option value="${p.sku}" ${p.sku===selProd.sku?'selected':''}>${p.sku} • ${p.name} (${getProductStock(p, defaultBr)} in stock)</option>`).join('')}
+          </select>
+        </div>
+
+        <div>
+          <label class="field-label" for="saleQtyInput">Quantity Sold</label>
+          <input id="saleQtyInput" class="input tabular" type="number" min="1" value="${uiState.saleQty}" oninput="uiState.saleQty=Math.max(1,parseInt(this.value,10)||1); uiState.saleCustomTotal=''; renderApp(false)" />
+        </div>
+
+        <div>
+          <label class="field-label" for="saleTotalInput">Sold At (Total Price • ${erp.settings.currency})</label>
+          <input id="saleTotalInput" class="input tabular" type="number" step="0.1" value="${displayTotal}" oninput="uiState.saleCustomTotal=this.value" />
+        </div>
+
+        <div>
+          <button class="btn-ghost" style="padding:2px 0;color:var(--gold);font-size:12px;" onclick="uiState.saleShowCustomer=!uiState.saleShowCustomer; renderApp(false)">
+            👤+ ${uiState.saleShowCustomer ? 'Hide customer &amp; payment options' : 'Add customer name / Unpaid (Udhaar)'}
+          </button>
+          ${uiState.saleShowCustomer ? `
+            <div class="grid-2" style="margin-top:8px;">
+              <div>
+                <label class="field-label" for="saleCustSel">Customer</label>
+                <select id="saleCustSel" class="select">${erp.customers.map(c => `<option value="${c.id}">${c.name} (${c.type})</option>`).join('')}</select>
+              </div>
+              <div>
+                <label class="field-label" for="saleStatusSel">Payment Status</label>
+                <select id="saleStatusSel" class="select"><option value="Paid">Paid</option><option value="Unpaid">Unpaid (Udhaar / COD)</option></select>
+              </div>
+              <div>
+                <label class="field-label" for="saleChanSel">Channel</label>
+                <select id="saleChanSel" class="select"><option value="Offline">Offline (Shop)</option><option value="Online">Online (Live)</option></select>
+              </div>
+              <div>
+                <label class="field-label" for="saleMethodSel">Method</label>
+                <select id="saleMethodSel" class="select"><option>Cash</option><option>Card</option><option>Bank Transfer</option><option>COD</option></select>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+
+        <button class="btn-primary w-full" onclick="submitQuickSale()">SOLD</button>
+      ` : `
         <div>
           <label class="field-label" for="expCat">Expense Category</label>
           <select id="expCat" class="select">
@@ -572,222 +823,30 @@ function renderAdd() {
         <div class="grid-2">
           <div>
             <label class="field-label" for="expAmt">Amount (${erp.settings.currency})</label>
-            <input id="expAmt" class="input tabular" type="number" placeholder="0.00" />
+            <input id="expAmt" class="input tabular" type="number" placeholder="0.0" />
           </div>
           <div>
-            <label class="field-label" for="expMethod">Payment Method</label>
-            <select id="expMethod" class="select"><option>Cash</option><option>Card</option><option>Bank Transfer</option></select>
+            <label class="field-label" for="expBranch">Branch</label>
+            <select id="expBranch" class="select">${erp.branches.map(b => `<option value="${b.id}" ${b.id===defaultBr?'selected':''}>${b.name}</option>`).join('')}</select>
           </div>
         </div>
-        <button class="btn-primary w-full" style="background:var(--red);color:#fff;" onclick="submitQuickExpense()">Save Expense</button>
-      </div>
-    `;
-  }
-
-  const gross = addCart.reduce((s, c) => {
-    const p = erp.products.find(x => x.sku === c.sku);
-    return s + (p ? p.sellingPrice * c.qty : 0);
-  }, 0);
-  const cost = addCart.reduce((s, c) => {
-    const p = erp.products.find(x => x.sku === c.sku);
-    return s + (p ? p.purchasePrice * c.qty : 0);
-  }, 0);
-
-  return `
-    <div class="seg-toggle">
-      <button class="seg-btn active-gold" onclick="uiState.addMode='sale'; renderApp(false)">Sale</button>
-      <button class="seg-btn" onclick="uiState.addMode='expense'; renderApp(false)">Expense</button>
+        <button class="btn-primary w-full" style="background:var(--red);color:#fff;" onclick="submitQuickExpense()">SAVE EXPENSE</button>
+      `}
     </div>
 
-    <div class="card" style="display:flex;flex-direction:column;gap:12px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <h2 class="card-title">Record a Sale</h2>
-        <button class="btn-outline" onclick="quickBarcodeAdd()">▥ Scan Barcode</button>
+    <!-- Today / Recent Sales & Expenses Feed -->
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
+      <span class="font-display" style="font-weight:700;font-size:14px;">Recent • ${branchSales.length} sales</span>
+      <div class="chip-row" style="padding:0;">
+        ${['ALL', 'Paid', 'Unpaid', 'Online', 'Offline'].map(f => `
+          <button class="chip ${uiState.salesFilter===f?'active':''}" style="padding:4px 10px;font-size:11px;" onclick="uiState.salesFilter='${f}'; renderApp(false)">${f==='ALL'?'All':f}</button>
+        `).join('')}
       </div>
-
-      <div class="grid-2">
-        <div>
-          <label class="field-label" for="addBranch">Branch / Shop</label>
-          <select id="addBranch" class="select">${erp.branches.map(b => `<option value="${b.id}" ${b.id===defaultBr?'selected':''}>${b.name}</option>`).join('')}</select>
-        </div>
-        <div>
-          <label class="field-label" for="addChannel">Sales Channel</label>
-          <select id="addChannel" class="select"><option value="Offline">Offline (Shop / Kiosk)</option><option value="Online">Online (Live / Web)</option></select>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label class="field-label" for="addCustomer">Customer Name</label>
-          <select id="addCustomer" class="select">${erp.customers.map(c => `<option value="${c.id}">${c.name} (${c.type})</option>`).join('')}</select>
-        </div>
-        <div>
-          <label class="field-label" for="addDate">Sale Date</label>
-          <input id="addDate" class="input" type="date" value="${todayDate()}" />
-        </div>
-      </div>
-
-      <div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <label class="field-label" style="margin:0;">Products (${addCart.length})</label>
-          <button class="btn-ghost" style="padding:2px 6px;font-size:12px;color:var(--gold);" onclick="addCart.push({sku:erp.products[0].sku,qty:1}); renderApp(false)">+ Add more items (Bundle)</button>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          ${addCart.map((c, idx) => {
-            const p = erp.products.find(x => x.sku === c.sku) || erp.products[0];
-            return `
-              <div style="background:var(--bg-elevated);border:1px solid var(--border);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:center;">
-                <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="thumb-sm" />
-                <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
-                  <div style="display:flex;gap:6px;align-items:center;">
-                    <select class="select" style="min-height:36px;padding:4px 8px;" onchange="addCart[${idx}].sku=this.value; renderApp(false)">
-                      ${erp.products.map(pr => `<option value="${pr.sku}" ${pr.sku===c.sku?'selected':''}>${pr.sku} • ${pr.name} (${getProductStock(pr)} left)</option>`).join('')}
-                    </select>
-                    ${addCart.length > 1 ? `<button class="btn-outline text-red" style="min-height:36px;padding:4px 8px;" onclick="addCart.splice(${idx},1); renderApp(false)">✕</button>` : ''}
-                  </div>
-                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
-                    <span class="text-muted">Price: <strong style="color:var(--text-primary)">${fmt(p.sellingPrice)}</strong></span>
-                    <div style="display:flex;align-items:center;gap:8px;">
-                      <span class="text-muted">Qty:</span>
-                      <button class="btn-outline" style="min-height:28px;padding:2px 8px;" onclick="addCart[${idx}].qty=Math.max(1,addCart[${idx}].qty-1); renderApp(false)">-</button>
-                      <strong class="tabular">${c.qty}</strong>
-                      <button class="btn-outline" style="min-height:28px;padding:2px 8px;" onclick="addCart[${idx}].qty++; renderApp(false)">+</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label class="field-label" for="addMethod">Payment Method</label>
-          <select id="addMethod" class="select"><option>Cash</option><option>Card</option><option>Bank Transfer</option><option>COD</option></select>
-        </div>
-        <div>
-          <label class="field-label" for="addStatus">Payment Status (Udhaar / Paid)</label>
-          <select id="addStatus" class="select">
-            <option value="Paid">Paid</option>
-            <option value="Unpaid">Unpaid (Udhaar / COD)</option>
-          </select>
-        </div>
-      </div>
-
-      ${canProfit ? `
-        <div style="display:flex;justify-content:space-between;padding-top:8px;border-top:1px solid var(--border);font-size:12px;">
-          <span class="text-muted">Estimated Profit</span>
-          <strong class="text-green tabular">+ ${fmt(gross - cost)}</strong>
-        </div>
-      ` : ''}
-
-      <button class="btn-primary w-full" onclick="submitQuickSale()">Complete Sale • ${fmt(gross)}</button>
     </div>
-  `;
-}
 
-function quickBarcodeAdd() {
-  addCart = [{ sku: erp.products[0].sku, qty: 1 }];
-  showToast(`Scanned ${erp.products[0].sku}: ${erp.products[0].name}`);
-  renderApp(false);
-}
-
-function submitQuickSale() {
-  const branchId = document.getElementById('addBranch').value;
-  const channel = document.getElementById('addChannel').value;
-  const custId = document.getElementById('addCustomer').value;
-  const date = document.getElementById('addDate').value || todayDate();
-  const method = document.getElementById('addMethod').value;
-  const status = document.getElementById('addStatus').value;
-  const cust = erp.customers.find(c => c.id === custId) || erp.customers[0];
-  const isWholesale = cust.type === 'Wholesale';
-
-  for (const row of addCart) {
-    const p = erp.products.find(x => x.sku === row.sku);
-    const avail = getProductStock(p, branchId);
-    if (!roleMeta().canOverrideStock && avail < row.qty) {
-      showToast(`Not enough stock for ${p.name} (${avail} left)`);
-      return;
-    }
-  }
-
-  let totalAmount = 0;
-  const items = addCart.map(row => {
-    const p = erp.products.find(x => x.sku === row.sku);
-    const unitPrice = isWholesale ? p.wholesalePrice : p.sellingPrice;
-    totalAmount += unitPrice * row.qty;
-    const before = Number(p.branchStock[branchId] || 0);
-    p.branchStock[branchId] = Math.max(0, before - row.qty);
-    p.totalSold = Number(p.totalSold || 0) + row.qty;
-    p.updatedAt = nowStr();
-    return { sku: p.sku, name: p.name, brand: p.brand, qty: row.qty, unitPrice, unitCost: p.purchasePrice };
-  });
-
-  const amountPaid = status === 'Paid' ? totalAmount : 0;
-  const invId = 'INV-' + String(2013 + erp.sales.length);
-  erp.sales.unshift({
-    id: invId, date, time: new Date().toTimeString().slice(0, 5),
-    branchId, channel, customerId: cust.id, customerName: cust.name,
-    salesperson: currentUser().name, method, totalAmount, amountPaid, discount: 0, tax: 0, status, items
-  });
-
-  if (amountPaid > 0) {
-    const br = erp.branches.find(b => b.id === branchId);
-    if (br) br.cashBalance = Number(br.cashBalance || 0) + amountPaid;
-    erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Sale Inflow', amount: amountPaid, person: currentUser().name, holder: br ? br.name : branchId, branchId, note: `${invId} (${method})` });
-  }
-  logAudit(`Recorded ${channel} sale ${invId} (${fmt(totalAmount)})`);
-  addCart = [{ sku: erp.products[0].sku, qty: 1 }];
-  showToast(`Sale ${invId} saved`);
-  navigate('sales');
-}
-
-function submitQuickExpense() {
-  const branchId = document.getElementById('expBranch').value;
-  const category = document.getElementById('expCat').value;
-  const description = document.getElementById('expDesc').value.trim() || category;
-  const amount = parseFloat(document.getElementById('expAmt').value) || 0;
-  const method = document.getElementById('expMethod').value;
-  if (amount <= 0) { showToast('Enter a valid amount'); return; }
-  const id = 'EXP-' + String(101 + erp.expenses.length);
-  erp.expenses.unshift({ id, date: nowStr(), branchId, category, description, amount, method, recordedBy: currentUser().name });
-  const br = erp.branches.find(b => b.id === branchId);
-  if (br) br.cashBalance = Number(br.cashBalance || 0) - amount;
-  erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Expense', amount: -amount, person: currentUser().name, holder: br ? br.name : branchId, branchId, note: description });
-  logAudit(`Logged expense ${id}: ${fmt(amount)} (${category})`);
-  showToast(`Expense (${fmt(amount)}) saved`);
-  navigate('sales');
-}
-
-// 3. SALES (Unified Timeline: Sales + Bundles + Expenses)
-function renderSales() {
-  const brId = erp.selectedBranchId;
-  const q = uiState.salesSearch.toLowerCase();
-  const canProfit = roleMeta().canSeeProfit;
-
-  const combined = [
-    ...erp.sales.filter(s => brId === 'ALL' || s.branchId === brId).map(s => ({ ...s, _kind: 'sale' })),
-    ...erp.expenses.filter(e => brId === 'ALL' || e.branchId === brId).map(e => ({ ...e, _kind: 'expense' }))
-  ].filter(item => {
-    if (uiState.salesFilter === 'Paid' && (item._kind !== 'sale' || item.status !== 'Paid')) return false;
-    if (uiState.salesFilter === 'Unpaid' && (item._kind !== 'sale' || (item.status !== 'Unpaid' && item.status !== 'Partial'))) return false;
-    if (uiState.salesFilter === 'Online' && (item._kind !== 'sale' || item.channel !== 'Online')) return false;
-    if (uiState.salesFilter === 'Offline' && (item._kind !== 'sale' || item.channel !== 'Offline')) return false;
-    if (q && !JSON.stringify(item).toLowerCase().includes(q)) return false;
-    return true;
-  });
-
-  return `
     <div>
-      <label class="field-label" for="salesSearchInput">Search Sales &amp; Expenses</label>
+      <label class="field-label" for="salesSearchInput">Search Sales History</label>
       <input id="salesSearchInput" class="input" placeholder="Search invoice #, customer, item..." value="${uiState.salesSearch}" oninput="uiState.salesSearch=this.value; renderApp(false)" />
-    </div>
-
-    <div class="chip-row" aria-label="Sales Filters">
-      ${['ALL', 'Paid', 'Unpaid', 'Online', 'Offline'].map(f => `
-        <button class="chip ${uiState.salesFilter===f?'active':''}" onclick="uiState.salesFilter='${f}'; renderApp(false)">${f==='ALL'?'All':(f==='Unpaid'?'Unpaid / COD':f)}</button>
-      `).join('')}
     </div>
 
     <div style="display:flex;flex-direction:column;gap:8px;">
@@ -830,16 +889,77 @@ function renderSales() {
                 ${canProfit ? `<div class="text-green tabular" style="font-size:11px;">+ ${fmt(f.profit)} profit</div>` : ''}
               </div>
             </div>
-            ${isBundle ? `
-              <div style="padding-top:6px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:2px;">
-                ${item.items.map(i => `<div style="display:flex;justify-content:space-between;font-size:11px;" class="text-muted"><span>${i.qty}× ${i.name}</span><span class="tabular">${fmt(i.unitPrice * i.qty)}</span></div>`).join('')}
-              </div>
-            ` : ''}
           </div>
         `;
       }).join('')}
     </div>
   `;
+}
+
+function submitQuickSale() {
+  const branchId = erp.selectedBranchId !== 'ALL' ? erp.selectedBranchId : erp.branches[0].id;
+  const p = erp.products.find(x => x.sku === uiState.saleSelectedSku) || erp.products[0];
+  const qty = Math.max(1, parseInt(document.getElementById('saleQtyInput').value, 10) || 1);
+  const totalAmount = Math.max(0, parseFloat(document.getElementById('saleTotalInput').value) || 0);
+  const date = document.getElementById('saleDate').value || todayDate();
+
+  const custEl = document.getElementById('saleCustSel');
+  const statusEl = document.getElementById('saleStatusSel');
+  const chanEl = document.getElementById('saleChanSel');
+  const methodEl = document.getElementById('saleMethodSel');
+
+  const cust = custEl ? (erp.customers.find(c => c.id === custEl.value) || erp.customers[3]) : (erp.customers.find(c => c.name === 'Walk-in Customer') || erp.customers[0]);
+  const status = statusEl ? statusEl.value : 'Paid';
+  const channel = chanEl ? chanEl.value : 'Offline';
+  const method = methodEl ? methodEl.value : 'Cash';
+
+  const avail = getProductStock(p, branchId);
+  if (!roleMeta().canOverrideStock && avail < qty) {
+    showToast(`Not enough stock for ${p.name} (${avail} left)`);
+    return;
+  }
+
+  p.branchStock[branchId] = Math.max(0, Number(p.branchStock[branchId] || 0) - qty);
+  p.totalSold = Number(p.totalSold || 0) + qty;
+  p.updatedAt = nowStr();
+
+  const unitPrice = qty > 0 ? totalAmount / qty : p.sellingPrice;
+  const amountPaid = status === 'Paid' ? totalAmount : 0;
+  const invId = 'INV-' + String(2013 + erp.sales.length);
+
+  erp.sales.unshift({
+    id: invId, date, time: new Date().toTimeString().slice(0, 5),
+    branchId, channel, customerId: cust.id, customerName: cust.name,
+    salesperson: currentUser().name, method, totalAmount, amountPaid, discount: 0, tax: 0, status,
+    items: [{ sku: p.sku, name: p.name, brand: p.brand, qty, unitPrice, unitCost: p.purchasePrice }]
+  });
+
+  if (amountPaid > 0) {
+    const br = erp.branches.find(b => b.id === branchId);
+    if (br) br.cashBalance = Number(br.cashBalance || 0) + amountPaid;
+    erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Sale Inflow', amount: amountPaid, person: currentUser().name, holder: br ? br.name : branchId, branchId, note: `${invId} (${method})` });
+  }
+  logAudit(`Recorded ${channel} sale ${invId} (${fmt(totalAmount)})`);
+  uiState.saleQty = 1;
+  uiState.saleCustomTotal = '';
+  showToast(`Sold! ${invId} (${fmt(totalAmount)})`);
+  renderApp(true);
+}
+
+function submitQuickExpense() {
+  const branchId = document.getElementById('expBranch').value;
+  const category = document.getElementById('expCat').value;
+  const description = document.getElementById('expDesc').value.trim() || category;
+  const amount = parseFloat(document.getElementById('expAmt').value) || 0;
+  if (amount <= 0) { showToast('Enter a valid amount'); return; }
+  const id = 'EXP-' + String(101 + erp.expenses.length);
+  erp.expenses.unshift({ id, date: nowStr(), branchId, category, description, amount, method: 'Cash', recordedBy: currentUser().name });
+  const br = erp.branches.find(b => b.id === branchId);
+  if (br) br.cashBalance = Number(br.cashBalance || 0) - amount;
+  erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Expense', amount: -amount, person: currentUser().name, holder: br ? br.name : branchId, branchId, note: description });
+  logAudit(`Logged expense ${id}: ${fmt(amount)}`);
+  showToast(`Expense (${fmt(amount)}) saved`);
+  renderApp(true);
 }
 
 // 4. STOCK (Hero Stock Cost + Filter Pills + BusinessX Item Cards)

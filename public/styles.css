@@ -155,45 +155,47 @@ html, body {
 .bx-store-btn {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   background: none;
   border: none;
   padding: 0;
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
+  flex: 1;
   min-width: 0;
 }
+.bx-store-meta { min-width: 0; overflow: hidden; }
 .bx-avatar {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   object-fit: cover;
   border: 1.5px solid var(--gold);
   flex-shrink: 0;
 }
-.bx-store-name { font-size: 15px; font-weight: 700; white-space: nowrap; }
-.bx-store-sub { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.bx-store-name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bx-store-sub { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .bx-topbar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 .btn-advance {
-  min-height: 36px;
-  padding: 6px 12px;
+  min-height: 34px;
+  padding: 5px 10px;
   border-radius: 999px;
   border: 1px solid rgba(230, 161, 34, 0.45);
   background: var(--gold-soft);
   color: var(--gold);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 .btn-advance:hover { background: var(--gold); color: var(--gold-text); }
 

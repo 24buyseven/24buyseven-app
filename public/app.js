@@ -1404,24 +1404,42 @@ function deleteProduct(sku) {
 // PROFILE, EXPORT & PRODUCT MODALS
 // ==========================================
 function openProfileModal() {
-  const u = currentUser();
+  const u = currentUser() || { name: 'Store Owner', email: '', phone: '' };
+  const safeEmail = window.safeDisplayEmail ? window.safeDisplayEmail(u.email) : (u.email || '');
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
-      <strong class="font-display" style="font-size:16px;">Store Profile</strong>
+      <strong class="font-display" style="font-size:16px;">Profile &amp; Account</strong>
       <button class="btn-outline" onclick="closeModal()">✕</button>
     </div>
     <div style="display:flex;align-items:center;gap:12px;">
       <img src="${erp.settings.logo || window.FALLBACK_IMG}" class="bx-avatar" style="width:48px;height:48px;" />
       <div>
         <div class="font-display" style="font-weight:700;font-size:16px;">${erp.settings.businessName}</div>
-        <div class="text-muted">${u.name} • ${roleMeta().label}</div>
+        <div class="text-muted">${u.name}${safeEmail ? ' • ' + safeEmail : ''}</div>
       </div>
     </div>
+    <div class="grid-2">
+      <div><label class="field-label">Your Name</label><input id="profUserName" class="input" value="${u.name || ''}" /></div>
+      <div><label class="field-label">Store Name</label><input id="profBizName" class="input" value="${erp.settings.businessName || ''}" /></div>
+    </div>
+    <button class="btn-primary w-full" onclick="saveProfileModal()">Save Profile</button>
     <div class="grid-2">
       <button class="btn-outline" onclick="toggleTheme()">${erp.theme==='dark'?'☀️ Switch to Light':'🌙 Switch to Dark'}</button>
       <button class="btn-outline text-red" onclick="closeModal(); logout()">Sign Out</button>
     </div>
   `);
+}
+
+function saveProfileModal() {
+  const u = currentUser();
+  const uname = (document.getElementById('profUserName')?.value || '').trim();
+  const bname = (document.getElementById('profBizName')?.value || '').trim();
+  if (u && uname) u.name = uname;
+  if (bname) erp.settings.businessName = bname;
+  saveERP();
+  closeModal();
+  showToast('Profile updated');
+  renderApp(false);
 }
 
 function openExportModal() {

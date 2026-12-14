@@ -317,6 +317,7 @@ async function activateAccountSession(accountKey, userObj) {
 }
 
 async function handleGoogleSignIn() {
+  if (window.firebaseReady) await window.firebaseReady;
   if (window.firebaseGoogleSignIn) {
     try {
       const fbUser = await window.firebaseGoogleSignIn();
@@ -325,7 +326,13 @@ async function handleGoogleSignIn() {
         return;
       }
     } catch (e) {
-      // Fall back to email prompt if popup blocked or Auth not enabled
+      if (e && e.code === 'auth/popup-closed-by-user') {
+        showToast('Google sign-in was cancelled');
+        return;
+      }
+      if (e && e.code === 'auth/popup-blocked') {
+        showToast('Pop-up blocked. Allow pop-ups or enter email below.');
+      }
     }
   }
   openModalHTML(`
@@ -418,21 +425,13 @@ function quickLogin(userId) {
 }
 
 async function handleLogin() {
-  const id = (document.getElementById('loginId').value || '').trim().toLowerCase();
-  const pass = document.getElementById('loginPass').value || '';
+  const id = (document.getElementById('loginId')?.value || '').trim().toLowerCase();
+  const pass = document.getElementById('loginPass')?.value || '';
   if (!id || !pass) { showToast('Enter your email/phone and password'); return; }
 
-  // 1. Check Main Owner account
-  if (window.isMainOwnerEmail(id) || id === '+971502470000') {
-    const mainState = loadAccountERP('main');
-    const mainU = mainState.users.find(x => window.isMainOwnerEmail(x.email));
-    if (mainU && mainU.passwordHash === pass) {
-      activateAccountSession('main', mainU);
-      return;
-    }
-  }
+  if (window.firebaseReady) await window.firebaseReady;
 
-  // 2. Try Firebase Email/Password Auth if available
+  // 1. Try Firebase Email/Password Auth if available
   if (window.firebaseEmailSignIn && id.includes('@')) {
     try {
       const fbUser = await window.firebaseEmailSignIn(id, pass);
@@ -444,7 +443,17 @@ async function handleLogin() {
         return;
       }
     } catch (e) {
-      // Fall through to local account check
+      // If wrong password or user not found in Firebase, still check local registry/main below
+    }
+  }
+
+  // 2. Check Main Owner local credentials
+  if (window.isMainOwnerEmail(id) || id === '+971502470000') {
+    const mainState = loadAccountERP('main');
+    const mainU = mainState.users.find(x => window.isMainOwnerEmail(x.email));
+    if (mainU && mainU.passwordHash === pass) {
+      activateAccountSession('main', mainU);
+      return;
     }
   }
 
@@ -454,7 +463,7 @@ async function handleLogin() {
     ((a.email && a.email.toLowerCase() === id) || (a.phone && a.phone.toLowerCase() === id)) && a.passwordHash === pass
   );
   if (matched) {
-    activateAccountSession(matched.accountKey || window.getAccountKey(matched.email), matched);
+    activateAccountSession(matched.accountKey || window.getAccountKey(matched.email || matched.phone), matched);
     return;
   }
 
@@ -462,19 +471,19 @@ async function handleLogin() {
 }
 
 async function handleRegister() {
-  const name = (document.getElementById('regName').value || '').trim();
-  const email = (document.getElementById('regEmail').value || '').trim().toLowerCase();
-  const phone = (document.getElementById('regPhone').value || '').trim();
-  const pass = document.getElementById('regPass').value || '';
+  const name = (document.getElementById('regName')?.value || '').trim();
+  const email = (document.getElementById('regEmail')?.value || '').trim().toLowerCase();
+  const phone = (document.getElementById('regPhone')?.value || '').trim();
+  const pass = document.getElementById('regPass')?.value || '';
   if (!name || (!email && !phone) || !pass) { showToast('Fill all required fields'); return; }
-  if (window.isMainOwnerEmail && window.isMainOwnerEmail(email)) {
-    showToast('Unable to register with this email.');
-    return;
-  }
+  if (pass.length < 6) { showToast('Password must be at least 6 characters'); return; }
+
+  if (window.firebaseReady) await window.firebaseReady;
 
   const accounts = getLocalAccounts();
-  if (email && accounts[email]) {
-    showToast('Email already registered. Please sign in.');
+  const lookupKey = email || phone.toLowerCase();
+  if (accounts[lookupKey] && !window.firebaseEmailSignUp) {
+    showToast('Account already exists. Please sign in.');
     return;
   }
 
@@ -484,28 +493,57 @@ async function handleRegister() {
       const fbUser = await window.firebaseEmailSignUp(email, pass);
       if (fbUser && fbUser.uid) uid = fbUser.uid;
     } catch (e) {
-      if (e && e.code === 'auth/email-already-in-use') {
+      const code = e && e.code ? e.code : '';
+      if (code === 'auth/email-already-in-use') {
         showToast('Email already registered. Please sign in.');
         return;
       }
+      if (code === 'auth/invalid-email') {
+        showToast('Please enter a valid email address.');
+        return;
+      }
+      if (code === 'auth/weak-password') {
+        showToast('Password must be at least 6 characters.');
+        return;
+      }
+      // For auth/operation-not-allowed or network issues, continue with local account creation
     }
   }
 
   const accountKey = window.getAccountKey(email || phone);
   const userObj = { id: uid, name, businessName: name, email, phone, role: 'admin', passwordHash: pass, accountKey };
-  saveLocalAccountRecord(email || phone, userObj);
+  saveLocalAccountRecord(lookupKey, userObj);
   activateAccountSession(accountKey, userObj);
 }
 
 async function handleReset() {
-  const id = (document.getElementById('resetId').value || '').trim();
-  if (!id) { showToast('Enter your email'); return; }
-  if (window.firebasePasswordReset && id.includes('@')) {
-    try { await window.firebasePasswordReset(id); } catch (e) {}
+  const id = (document.getElementById('resetId')?.value || '').trim().toLowerCase();
+  if (!id || !id.includes('@')) { showToast('Enter a valid registered email address'); return; }
+
+  if (window.firebaseReady) await window.firebaseReady;
+
+  if (!window.firebasePasswordReset) {
+    showToast('Password reset requires live cloud connection. Please sign in with Google or contact support.');
+    return;
   }
-  showToast(`Recovery link sent to ${id}`);
-  authTab = 'login';
-  renderAuth();
+
+  try {
+    await window.firebasePasswordReset(id);
+    showToast(`Password reset link sent to ${id}. Check your inbox & spam folder.`);
+    authTab = 'login';
+    renderAuth();
+  } catch (e) {
+    const code = e && e.code ? e.code : '';
+    if (code === 'auth/user-not-found') {
+      showToast('No account found with that email. Please Sign Up first.');
+    } else if (code === 'auth/invalid-email') {
+      showToast('Please enter a valid email address.');
+    } else if (code === 'auth/operation-not-allowed') {
+      showToast('Email sign-in is not enabled on Firebase yet.');
+    } else {
+      showToast('Could not send reset email: ' + (e && e.message ? e.message : 'Try again'));
+    }
+  }
 }
 
 function logout() {

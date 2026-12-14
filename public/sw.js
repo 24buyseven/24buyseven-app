@@ -1,12 +1,12 @@
-const CACHE_NAME = '24buyseven-v11';
+const CACHE_NAME = '24buyseven-v12';
 const ASSETS = [
   '/',
   '/index.html',
-  '/styles.css?v=11',
-  '/data.js?v=11',
-  '/modules.js?v=11',
-  '/app.js?v=11',
-  '/firebase-sync.js?v=11',
+  '/styles.css?v=12',
+  '/data.js?v=12',
+  '/modules.js?v=12',
+  '/app.js?v=12',
+  '/firebase-sync.js?v=12',
   '/manifest.webmanifest',
   '/assets/app_icon_512x512.png'
 ];

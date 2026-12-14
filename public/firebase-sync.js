@@ -100,6 +100,9 @@ function maskSyncUser(val) {
   return val;
 }
 
+let _resolveFirebaseReady;
+window.firebaseReady = new Promise((resolve) => { _resolveFirebaseReady = resolve; });
+
 async function initFirebase() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -109,6 +112,7 @@ async function initFirebase() {
   if (!config) {
     window._fbSyncState.hasCloud = false;
     setSyncStatus('Local Live', 'local');
+    if (_resolveFirebaseReady) _resolveFirebaseReady(false);
     return;
   }
 
@@ -223,10 +227,12 @@ async function initFirebase() {
       }
       return false;
     };
+    if (_resolveFirebaseReady) _resolveFirebaseReady(true);
   } catch (e) {
     window._fbSyncState.hasCloud = false;
     window._fbSyncState.error = e && e.message ? e.message : 'Init failed';
     setSyncStatus('Local Live', 'local');
+    if (_resolveFirebaseReady) _resolveFirebaseReady(false);
   }
 }
 

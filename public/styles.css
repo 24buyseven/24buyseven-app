@@ -161,6 +161,7 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
 }
 @media (max-width: 420px) {
   .bx-topbar-inner { padding: 8px 10px; gap: 6px; }
@@ -175,10 +176,10 @@ html, body {
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
-  flex: 1;
+  flex: 1 1 130px;
   min-width: 0;
 }
-.bx-store-meta { min-width: 0; overflow: hidden; }
+.bx-store-meta { min-width: 0; }
 .bx-avatar {
   width: 34px;
   height: 34px;
@@ -187,8 +188,8 @@ html, body {
   border: 1.5px solid var(--gold);
   flex-shrink: 0;
 }
-.bx-store-name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bx-store-sub { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bx-store-name { font-size: 14px; font-weight: 700; line-height: 1.2; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
+.bx-store-sub { font-size: 11px; color: var(--text-muted); line-height: 1.2; white-space: normal; word-break: break-word; overflow-wrap: anywhere; }
 @media (max-width: 420px) {
   .bx-avatar { width: 30px; height: 30px; }
   .bx-store-name { font-size: 13px; }
@@ -199,6 +200,7 @@ html, body {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
   flex-shrink: 0;
 }
 .btn-advance {
@@ -678,9 +680,9 @@ table.erp-table, .erp-table tbody, .erp-table tr, .erp-table td { display: block
   font-size: 12px;
   font-weight: 600;
   line-height: 1.25;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
   flex: 1;
   min-width: 0;
 }
@@ -793,5 +795,37 @@ table.erp-table, .erp-table tbody, .erp-table tr, .erp-table td { display: block
 .rep-cal-day.selected .rep-cal-dot {
   background: var(--gold-text);
 }
+
+/* Brand SVG Icons & Branch Thumbnails */
+.ico-svg {
+  display: inline-block;
+  vertical-align: -0.16em;
+  flex-shrink: 0;
+}
+.mega-ico {
+  color: var(--gold);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.branch-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.wrap-text {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .mega-grid { grid-template-columns: 1fr; }
+  .stock-action-row { flex-wrap: wrap; }
+}
+
 
 

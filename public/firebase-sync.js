@@ -121,7 +121,7 @@ async function initFirebase() {
   try {
     const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js');
     const { getFirestore, doc, setDoc, getDoc, getDocs, collection, onSnapshot, enableIndexedDbPersistence } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js');
-    const { getAuth, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
+    const { getAuth, GoogleAuthProvider, EmailAuthProvider, reauthenticateWithCredential, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
 
     const app = getApps().length ? getApps()[0] : initializeApp(config);
     _db = getFirestore(app);
@@ -158,9 +158,17 @@ async function initFirebase() {
       await sendPasswordResetEmail(_authInstance, email);
     };
 
-    window.firebaseUpdatePassword = async (newPassword) => {
+    window.firebaseUpdatePassword = async (newPassword, currentPassword) => {
       if (_authInstance && _authInstance.currentUser) {
-        await updatePassword(_authInstance.currentUser, newPassword);
+        const user = _authInstance.currentUser;
+        if (currentPassword && user.email) {
+          const hasPasswordProvider = (user.providerData || []).some(p => p.providerId === 'password');
+          if (hasPasswordProvider) {
+            const cred = EmailAuthProvider.credential(user.email, currentPassword);
+            await reauthenticateWithCredential(user, cred);
+          }
+        }
+        await updatePassword(user, newPassword);
         return true;
       }
       return false;
@@ -365,6 +373,75 @@ async function initFirebase() {
         } catch (e) {}
       }
       return Object.values(merged).sort((a, b) => String(b.lastSignInAt || '').localeCompare(String(a.lastSignInAt || '')));
+    };
+
+    window.syncMarketingSubscriber = async (sub = {}) => {
+      const email = String(sub.email || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) return null;
+      if (window.isMainOwnerEmail && window.isMainOwnerEmail(email)) return null;
+      const safeKey = email.replace(/[^a-z0-9_]/gi, '_');
+      const now = new Date().toISOString();
+      let localMap = {};
+      try { localMap = JSON.parse(localStorage.getItem('24buyseven_marketing_subs') || '{}'); } catch (e) {}
+      const prev = localMap[safeKey] || {};
+      const entry = {
+        key: safeKey,
+        email,
+        name: sub.name || prev.name || email.split('@')[0],
+        source: sub.source || prev.source || 'Subscription',
+        status: sub.status || prev.status || 'Subscribed',
+        subscribedAt: prev.subscribedAt || now,
+        updatedAt: now
+      };
+      localMap[safeKey] = entry;
+      try { localStorage.setItem('24buyseven_marketing_subs', JSON.stringify(localMap)); } catch (e) {}
+
+      if (_db && _docFn && _setDocFn) {
+        try {
+          await _setDocFn(_docFn(_db, 'shops', '_email_marketing'), { subscribers: { [safeKey]: entry }, updatedAt: now }, { merge: true });
+        } catch (e) {}
+      }
+      return entry;
+    };
+
+    window.fetchMarketingSubscribers = async () => {
+      let merged = {};
+      try { merged = JSON.parse(localStorage.getItem('24buyseven_marketing_subs') || '{}'); } catch (e) {}
+      // Auto-include registered non-owner emails
+      try {
+        const reg = JSON.parse(localStorage.getItem('24buyseven_user_registry') || '{}');
+        Object.values(reg).forEach((u) => {
+          const em = String(u && u.email || '').trim().toLowerCase();
+          if (em && em.includes('@') && !(window.isMainOwnerEmail && window.isMainOwnerEmail(em))) {
+            const sk = em.replace(/[^a-z0-9_]/gi, '_');
+            if (!merged[sk]) {
+              merged[sk] = {
+                key: sk,
+                email: em,
+                name: u.name || em.split('@')[0],
+                source: 'User Registration',
+                status: 'Subscribed',
+                subscribedAt: u.signUpAt || new Date().toISOString(),
+                updatedAt: u.lastSignInAt || new Date().toISOString()
+              };
+            }
+          }
+        });
+      } catch (e) {}
+
+      if (_db && _docFn && _getDocFn) {
+        try {
+          const snap = await _getDocFn(_docFn(_db, 'shops', '_email_marketing'));
+          if (snap.exists() && snap.data().subscribers) {
+            merged = { ...merged, ...snap.data().subscribers };
+          }
+          localStorage.setItem('24buyseven_marketing_subs', JSON.stringify(merged));
+          if (_setDocFn && Object.keys(merged).length > 0) {
+            await _setDocFn(_docFn(_db, 'shops', '_email_marketing'), { subscribers: merged, updatedAt: new Date().toISOString() }, { merge: true });
+          }
+        } catch (e) {}
+      }
+      return Object.values(merged).sort((a, b) => String(b.subscribedAt || '').localeCompare(String(a.subscribedAt || '')));
     };
 
     // Backfill existing users to Firestore registry in background

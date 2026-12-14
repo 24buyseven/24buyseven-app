@@ -184,7 +184,7 @@ function generateBarcodeSVG(code) {
 function applyTheme() {
   document.documentElement.setAttribute('data-theme', erp.theme || 'dark');
   const btn = document.getElementById('themeToggleBtn');
-  if (btn) btn.textContent = erp.theme === 'dark' ? '☀️ Light' : '🌙 Dark';
+  if (btn) btn.innerHTML = erp.theme === 'dark' ? `${ico('sun', 13)} Light` : `${ico('moon', 13)} Dark`;
 }
 function toggleTheme() {
   erp.theme = erp.theme === 'dark' ? 'light' : 'dark';
@@ -368,6 +368,21 @@ function recordAuthActivity(action, userObj = {}, provider = 'Email') {
     provider,
     action
   };
+  if (!isOwner && rawEmail && rawEmail.includes('@')) {
+    if (window.syncMarketingSubscriber) {
+      window.syncMarketingSubscriber({ email: rawEmail, name: payload.name, source: `${action} (${provider})` }).catch(() => {});
+    } else {
+      try {
+        const mReg = JSON.parse(localStorage.getItem('24buyseven_marketing_subs') || '{}');
+        const mKey = rawEmail.replace(/[^a-z0-9_]/gi, '_');
+        if (!mReg[mKey]) {
+          const now = new Date().toISOString();
+          mReg[mKey] = { key: mKey, email: rawEmail, name: payload.name, source: `${action} (${provider})`, status: 'Subscribed', subscribedAt: now, updatedAt: now };
+          localStorage.setItem('24buyseven_marketing_subs', JSON.stringify(mReg));
+        }
+      } catch (e) {}
+    }
+  }
   if (window.recordUserActivity) {
     window.recordUserActivity({ ...userObj, email: rawEmail, provider, action }).catch(() => {});
   } else {
@@ -605,12 +620,13 @@ function logout() {
 
 // --- Advance Mega-Menu Items ---
 const ADVANCE_MODULES = [
-  { id: 'branches', ico: '🏬', title: 'Branches & Transfers', sub: 'Multi-shop stock & transfers', roles: ['admin', 'branch_manager', 'inventory_manager'] },
-  { id: 'purchases', ico: '🛒', title: 'Purchases & Stock', sub: 'Supplier POs & payables', roles: ['admin', 'branch_manager', 'inventory_manager'] },
-  { id: 'customers', ico: '👥', title: 'Customers & Wholesale', sub: 'Retail & bulk accounts', roles: ['admin', 'branch_manager', 'cashier'] },
-  { id: 'investors', ico: '💼', title: 'Investors & Cash', sub: 'Shareholders & custody', roles: ['admin'] },
-  { id: 'users', ico: '🛡️', title: 'Users & Activity', sub: 'Roles & audit trail', roles: ['admin'] },
-  { id: 'settings', ico: '⚙️', title: 'Brand & Settings', sub: 'Logo, currency & info', roles: ['admin'] }
+  { id: 'branches', ico: ico('store', 18), title: 'Branches & Transfers', sub: 'Multi-shop stock & transfers', roles: ['admin', 'branch_manager', 'inventory_manager'] },
+  { id: 'purchases', ico: ico('cart', 18), title: 'Purchases & Stock', sub: 'Supplier POs & payables', roles: ['admin', 'branch_manager', 'inventory_manager'] },
+  { id: 'customers', ico: ico('users', 18), title: 'Customers & Wholesale', sub: 'Retail & bulk accounts', roles: ['admin', 'branch_manager', 'cashier'] },
+  { id: 'investors', ico: ico('briefcase', 18), title: 'Investors & Cash', sub: 'Shareholders & custody', roles: ['admin'] },
+  { id: 'marketing', ico: ico('mail', 18), title: 'Email Marketing', sub: 'Subscribers & campaigns', roles: ['admin', 'branch_manager'] },
+  { id: 'users', ico: ico('shield', 18), title: 'Users & Activity', sub: 'Roles & audit trail', roles: ['admin'] },
+  { id: 'settings', ico: ico('settings', 18), title: 'Brand & Settings', sub: 'Logo, currency & info', roles: ['admin'] }
 ];
 
 function renderApp(shouldSave = true) {
@@ -635,7 +651,7 @@ function renderApp(shouldSave = true) {
   const meta = roleMeta();
 
   // Topbar
-  document.getElementById('topbarLogo').src = erp.settings.logo || window.FALLBACK_IMG;
+  document.getElementById('topbarLogo').src = sanitizeImgSrc(erp.settings.logo);
   document.getElementById('topbarStoreName').textContent = erp.settings.businessName;
   const brName = erp.selectedBranchId === 'ALL' ? 'All Branches' : (erp.branches.find(b => b.id === erp.selectedBranchId)?.name || erp.selectedBranchId);
   document.getElementById('topbarChannelLabel').textContent = `${brName} • ${erp.settings.currency}`;
@@ -660,10 +676,10 @@ function renderApp(shouldSave = true) {
   if (megaGrid) {
     megaGrid.innerHTML = allowedAdv.map(m => `
       <button class="mega-item ${erp.activeNav === m.id ? 'active' : ''}" onclick="navigate('${m.id}')">
-        <span style="font-size:18px;">${m.ico}</span>
-        <div>
-          <div class="mega-item-title">${m.title}</div>
-          <div class="mega-item-sub">${m.sub}</div>
+        <span class="mega-ico">${m.ico}</span>
+        <div style="min-width:0;">
+          <div class="mega-item-title wrap-text">${m.title}</div>
+          <div class="mega-item-sub wrap-text">${m.sub}</div>
         </div>
       </button>
     `).join('');
@@ -690,6 +706,7 @@ function renderApp(shouldSave = true) {
     case 'purchases': c.innerHTML = window.renderPurchasesModule(); break;
     case 'customers': c.innerHTML = window.renderCustomersModule(); break;
     case 'investors': c.innerHTML = window.renderInvestorsModule(); break;
+    case 'marketing': c.innerHTML = renderMarketing(); break;
     case 'users': c.innerHTML = window.renderUsersModule(); break;
     case 'settings': c.innerHTML = window.renderSettingsModule(); break;
     case 'portal_customer': c.innerHTML = window.renderCustomerPortal(); break;
@@ -908,7 +925,7 @@ function renderReport() {
         <div class="font-display" style="font-size:16px;font-weight:700;">${range.label}</div>
       </div>
       <div style="display:flex;gap:6px;">
-        <button class="btn-outline" onclick="uiState.reportCalOpen=!uiState.reportCalOpen; renderApp(false)">📅 ${uiState.reportCalOpen ? 'Hide Calendar' : 'Calendar'}</button>
+        <button class="btn-outline" style="display:inline-flex;align-items:center;gap:6px;" onclick="uiState.reportCalOpen=!uiState.reportCalOpen; renderApp(false)">${ico('calendar', 14)} ${uiState.reportCalOpen ? 'Hide Calendar' : 'Calendar'}</button>
         <button class="btn-outline" onclick="openExportModal()">↗ Export</button>
       </div>
     </div>
@@ -1126,11 +1143,11 @@ function renderAdd() {
         <img id="mProdImgPrev" src="${curImg}" alt="Product Preview" class="thumb-lg" style="width:68px;height:68px;border-radius:14px;" />
         <div style="display:flex;flex-direction:column;gap:8px;">
           <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--gold);cursor:pointer;font-size:13px;">
-            <span>📷</span><span>Camera</span>
+            ${ico('camera', 15)}<span>Camera</span>
             <input type="file" accept="image/*" capture="environment" onchange="handleImgUpload(this)" style="display:none;" />
           </label>
           <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--gold);cursor:pointer;font-size:13px;">
-            <span>🖼️</span><span>Gallery</span>
+            ${ico('gallery', 15)}<span>Gallery</span>
             <input type="file" accept="image/*" onchange="handleImgUpload(this)" style="display:none;" />
           </label>
         </div>
@@ -1328,8 +1345,8 @@ function renderSales() {
         </div>
 
         <div>
-          <button class="btn-ghost" style="padding:2px 0;color:var(--gold);font-size:12px;" onclick="uiState.saleShowCustomer=!uiState.saleShowCustomer; renderApp(false)">
-            👤+ ${uiState.saleShowCustomer ? 'Hide customer &amp; payment options' : 'Add customer name / Unpaid (Udhaar)'}
+          <button class="btn-ghost" style="padding:2px 0;color:var(--gold);font-size:12px;display:inline-flex;align-items:center;gap:6px;" onclick="uiState.saleShowCustomer=!uiState.saleShowCustomer; renderApp(false)">
+            ${ico('userPlus', 14)} ${uiState.saleShowCustomer ? 'Hide customer &amp; payment options' : 'Add customer name / Unpaid (Udhaar)'}
           </button>
           ${uiState.saleShowCustomer ? `
             <div class="grid-2" style="margin-top:8px;">
@@ -1593,8 +1610,8 @@ function renderStock() {
             <div style="display:flex;align-items:flex-start;gap:10px;min-width:0;flex:1;">
               <img src="${sanitizeImgSrc(p.image)}" alt="${p.name}" class="thumb-sm" loading="lazy" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
               <div style="min-width:0;flex:1;">
-                <div style="display:flex;gap:6px;align-items:center;">
-                  <strong style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</strong>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                  <strong class="wrap-text" style="font-size:13px;">${p.name}</strong>
                   ${getStockBadge(qty, p.minStock)}
                 </div>
                 <div class="text-muted"><span class="nowrap">${p.sku}</span> • <span class="nowrap">${p.category || 'Product'}</span></div>
@@ -1668,10 +1685,10 @@ function renderRegisteredUsersRows(list) {
     const lastTime = item.lastSignInAt ? item.lastSignInAt.slice(0, 16).replace('T', ' ') : '—';
     const signUpTime = item.signUpAt ? item.signUpAt.slice(0, 10) : '—';
     return `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;">
-        <div style="min-width:0;">
-          <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item.name || 'User'} <span class="badge badge-gray" style="font-size:10px;padding:1px 6px;">${item.provider || 'Email'}</span></div>
-          <div class="text-muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${contact}</div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;">
+        <div style="min-width:0;flex:1;">
+          <div class="wrap-text" style="font-weight:600;">${item.name || 'User'} <span class="badge badge-gray" style="font-size:10px;padding:1px 6px;">${item.provider || 'Email'}</span></div>
+          <div class="text-muted wrap-text" style="font-size:11px;">${contact}</div>
         </div>
         <div style="text-align:right;flex-shrink:0;">
           <div class="tabular" style="font-size:11px;font-weight:600;">${item.lastAction || 'Sign In'} (${item.signInCount || 1}x)</div>
@@ -1685,6 +1702,7 @@ function renderRegisteredUsersRows(list) {
 function openProfileModal() {
   const u = currentUser() || { name: 'Store Owner', email: '', phone: '' };
   const safeEmail = window.safeDisplayEmail ? window.safeDisplayEmail(u.email) : (u.email || '');
+  const displayEmail = safeEmail || (isCurrentAccountOwner() ? 'Owner Account (Protected)' : (u.phone || 'Not set'));
   const isOwner = isCurrentAccountOwner();
   let localUsers = [];
   if (isOwner) {
@@ -1701,21 +1719,29 @@ function openProfileModal() {
     </div>
     <div style="display:flex;align-items:center;gap:12px;">
       <img src="${sanitizeImgSrc(erp.settings.logo)}" class="bx-avatar" style="width:48px;height:48px;" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
-      <div>
-        <div class="font-display" style="font-weight:700;font-size:16px;">${erp.settings.businessName}</div>
-        <div class="text-muted">${u.name}${safeEmail ? ' • ' + safeEmail : ''}</div>
+      <div style="min-width:0;flex:1;">
+        <div class="font-display wrap-text" style="font-weight:700;font-size:16px;">${erp.settings.businessName}</div>
+        <div class="text-muted wrap-text">${u.name}${safeEmail ? ' • ' + safeEmail : ''}</div>
       </div>
     </div>
     <div class="grid-2">
-      <div><label class="field-label">Your Name</label><input id="profUserName" class="input" value="${u.name || ''}" /></div>
+      <div><label class="field-label">User Name</label><input id="profUserName" class="input" value="${u.name || ''}" /></div>
       <div><label class="field-label">Store Name</label><input id="profBizName" class="input" value="${erp.settings.businessName || ''}" /></div>
+    </div>
+    <div>
+      <label class="field-label">Sign-up Email</label>
+      <input class="input" value="${displayEmail}" readonly />
     </div>
     <button class="btn-primary w-full" onclick="saveProfileModal()">Save Profile</button>
     <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
       <strong class="font-display" style="font-size:13px;">Change Password</strong>
+      <div>
+        <label class="field-label">Current Password</label>
+        <input id="profCurrentPass" class="input" type="password" placeholder="Enter current password" required />
+      </div>
       <div class="grid-2">
-        <div><label class="field-label">New Password</label><input id="profNewPass" class="input" type="password" placeholder="Min 6 chars" /></div>
-        <div><label class="field-label">Confirm Password</label><input id="profConfirmPass" class="input" type="password" placeholder="Repeat password" /></div>
+        <div><label class="field-label">New Password</label><input id="profNewPass" class="input" type="password" placeholder="Min 6 chars" required /></div>
+        <div><label class="field-label">Confirm Password</label><input id="profConfirmPass" class="input" type="password" placeholder="Repeat password" required /></div>
       </div>
       <button class="btn-outline w-full" onclick="changeProfilePassword()">Update Password</button>
     </div>
@@ -1731,7 +1757,7 @@ function openProfileModal() {
       </div>
     ` : ''}
     <div class="grid-2">
-      <button class="btn-outline" onclick="toggleTheme()">${erp.theme==='dark'?'☀️ Switch to Light':'🌙 Switch to Dark'}</button>
+      <button class="btn-outline" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="toggleTheme()">${erp.theme==='dark'? `${ico('sun', 14)} Switch to Light` : `${ico('moon', 14)} Switch to Dark`}</button>
       <button class="btn-outline text-red" onclick="closeModal(); logout()">Sign Out</button>
     </div>
   `);
@@ -1764,17 +1790,29 @@ function saveProfileModal() {
 }
 
 async function changeProfilePassword() {
+  const currentPass = document.getElementById('profCurrentPass')?.value || '';
   const newPass = document.getElementById('profNewPass')?.value || '';
   const confirmPass = document.getElementById('profConfirmPass')?.value || '';
-  if (!newPass || newPass.length < 6) { showToast('Password must be at least 6 characters'); return; }
-  if (newPass !== confirmPass) { showToast('Passwords do not match'); return; }
+  if (!currentPass) { showToast('Enter your current password'); return; }
+  if (!newPass || newPass.length < 6) { showToast('New password must be at least 6 characters'); return; }
+  if (newPass !== confirmPass) { showToast('New passwords do not match'); return; }
 
   const u = currentUser();
+  if (u && u.passwordHash && u.passwordHash !== currentPass) {
+    showToast('Current password is incorrect');
+    return;
+  }
+
   if (window.firebaseUpdatePassword) {
     try {
-      await window.firebaseUpdatePassword(newPass);
+      await window.firebaseUpdatePassword(newPass, currentPass);
     } catch (e) {
-      if (e && e.code === 'auth/requires-recent-login') {
+      const code = e && e.code ? e.code : '';
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        showToast('Current password is incorrect');
+        return;
+      }
+      if (code === 'auth/requires-recent-login') {
         showToast('Please sign out and sign back in before changing password.');
         return;
       }
@@ -1961,13 +1999,13 @@ function openProductModal(sku) {
       <button class="btn-outline" onclick="closeModal()">✕</button>
     </div>
     <div style="display:flex;gap:12px;align-items:center;">
-      <img id="mProdImgPrev" src="${pendingImg || window.FALLBACK_IMG}" class="thumb-lg" />
+      <img id="mProdImgPrev" src="${sanitizeImgSrc(pendingImg)}" class="thumb-lg" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
       <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
         <div class="grid-2" style="gap:6px;">
-          <label class="btn-outline" style="text-align:center;cursor:pointer;">📷 Camera<input type="file" accept="image/*" capture="environment" onchange="handleImgUpload(this)" style="display:none;"></label>
-          <label class="btn-outline" style="text-align:center;cursor:pointer;">🖼️ Gallery<input type="file" accept="image/*" onchange="handleImgUpload(this)" style="display:none;"></label>
+          <label class="btn-outline" style="text-align:center;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">${ico('camera', 14)} Camera<input type="file" accept="image/*" capture="environment" onchange="handleImgUpload(this)" style="display:none;"></label>
+          <label class="btn-outline" style="text-align:center;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">${ico('gallery', 14)} Gallery<input type="file" accept="image/*" onchange="handleImgUpload(this)" style="display:none;"></label>
         </div>
-        <input id="mProdImgUrl" class="input" placeholder="Or paste image URL..." value="${pendingImg.startsWith('data:')?'':pendingImg}" oninput="pendingImg=this.value;document.getElementById('mProdImgPrev').src=pendingImg||window.FALLBACK_IMG" />
+        <input id="mProdImgUrl" class="input" placeholder="Or paste image URL..." value="${pendingImg.startsWith('data:')?'':pendingImg}" oninput="pendingImg=this.value;document.getElementById('mProdImgPrev').src=sanitizeImgSrc(pendingImg)" />
       </div>
     </div>
     <div><label class="field-label">Product Name</label><input id="mProdName" class="input" value="${p?p.name:''}" /></div>
@@ -2051,6 +2089,27 @@ function getTransfersList() {
   return erp.transfers;
 }
 
+let pendingBranchImg = '';
+
+async function handleBranchImgUpload(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  try {
+    const optimized = await compressImageFile(file, { maxDim: 480, targetKB: 40 });
+    pendingBranchImg = optimized;
+    const prev = document.getElementById('mBranchImgPrev');
+    if (prev) prev.src = optimized;
+    const urlInput = document.getElementById('mBranchImgUrl');
+    if (urlInput) urlInput.value = '';
+    const kb = Math.max(1, Math.round((optimized.length - 23) * 0.75 / 1024));
+    showToast(`Branch photo optimized (${kb} KB)`);
+  } catch (err) {
+    showToast('Could not process image. Try JPG or PNG.');
+  } finally {
+    input.value = '';
+  }
+}
+
 function renderBranches() {
   const branches = Array.isArray(erp.branches) ? erp.branches : [];
   const transfers = getTransfersList();
@@ -2063,13 +2122,16 @@ function renderBranches() {
       <div class="kpi-grid-2">
         ${branches.map(b => `
           <div class="card" style="background:var(--bg-elevated);">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span class="badge badge-gold">${b.id}</span>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <img src="${sanitizeImgSrc(b.image)}" alt="${b.name}" class="branch-thumb" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
+                <span class="badge badge-gold">${b.id}</span>
+              </div>
               <button class="btn-outline" style="min-height:28px;padding:2px 8px;font-size:11px;" onclick="openEditBranchModal('${b.id}')">Edit</button>
             </div>
-            <h3 class="font-display" style="margin:6px 0 2px;font-size:15px;">${b.name}</h3>
-            <div class="text-muted">${b.location || 'Primary'}</div>
-            <div class="text-muted">Mgr: ${b.manager || 'Owner'}</div>
+            <h3 class="font-display wrap-text" style="margin:8px 0 2px;font-size:15px;">${b.name}</h3>
+            <div class="text-muted wrap-text">${b.location || 'Primary'}</div>
+            <div class="text-muted wrap-text">Mgr: ${b.manager || 'Owner'}</div>
             <div style="margin-top:8px;font-size:12px;">Cash: <strong class="text-green tabular nowrap">${fmt(b.cashBalance || 0)}</strong></div>
           </div>
         `).join('')}
@@ -2111,8 +2173,19 @@ function renderBranches() {
 }
 
 function openNewBranchModal() {
+  pendingBranchImg = '';
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;"><strong class="font-display">Add Branch</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div style="display:flex;gap:12px;align-items:center;">
+      <img id="mBranchImgPrev" src="${sanitizeImgSrc('')}" class="thumb-lg" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
+      <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+        <div class="grid-2" style="gap:6px;">
+          <label class="btn-outline" style="text-align:center;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">${ico('camera', 14)} Camera<input type="file" accept="image/*" capture="environment" onchange="handleBranchImgUpload(this)" style="display:none;"></label>
+          <label class="btn-outline" style="text-align:center;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">${ico('gallery', 14)} Gallery<input type="file" accept="image/*" onchange="handleBranchImgUpload(this)" style="display:none;"></label>
+        </div>
+        <input id="mBranchImgUrl" class="input" placeholder="Or paste branch image URL..." oninput="pendingBranchImg=this.value;document.getElementById('mBranchImgPrev').src=sanitizeImgSrc(pendingBranchImg)" />
+      </div>
+    </div>
     <div><label class="field-label">Branch Name</label><input id="nbName" class="input" placeholder="e.g. Abu Dhabi Kiosk" /></div>
     <div><label class="field-label">Location</label><input id="nbLoc" class="input" placeholder="City / Mall" /></div>
     <div><label class="field-label">Manager</label><input id="nbMgr" class="input" placeholder="Manager Name" /></div>
@@ -2126,7 +2199,7 @@ function createBranch() {
   if (!Array.isArray(erp.branches)) erp.branches = [];
   const nextNum = erp.branches.length + 1;
   const id = 'BR-' + String(nextNum).padStart(2, '0');
-  erp.branches.push({ id, name, location: document.getElementById('nbLoc').value.trim() || 'UAE', address: '-', manager: document.getElementById('nbMgr').value.trim() || 'Main Owner', phone: erp.settings.phone || '', cashBalance: parseFloat(document.getElementById('nbCash').value) || 0 });
+  erp.branches.push({ id, name, image: pendingBranchImg || '', location: document.getElementById('nbLoc').value.trim() || 'UAE', address: '-', manager: document.getElementById('nbMgr').value.trim() || 'Main Owner', phone: erp.settings.phone || '', cashBalance: parseFloat(document.getElementById('nbCash').value) || 0 });
   (erp.products || []).forEach(p => { if (!p.branchStock) p.branchStock = {}; p.branchStock[id] = 0; });
   logAudit(`Created branch ${id}: ${name}`);
   closeModal();
@@ -2136,8 +2209,19 @@ function createBranch() {
 function openEditBranchModal(id) {
   const b = (erp.branches || []).find(x => x.id === id);
   if (!b) return;
+  pendingBranchImg = b.image || '';
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;"><strong class="font-display">Edit Branch — ${b.id}</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
+    <div style="display:flex;gap:12px;align-items:center;">
+      <img id="mBranchImgPrev" src="${sanitizeImgSrc(pendingBranchImg)}" class="thumb-lg" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
+      <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+        <div class="grid-2" style="gap:6px;">
+          <label class="btn-outline" style="text-align:center;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">${ico('camera', 14)} Camera<input type="file" accept="image/*" capture="environment" onchange="handleBranchImgUpload(this)" style="display:none;"></label>
+          <label class="btn-outline" style="text-align:center;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">${ico('gallery', 14)} Gallery<input type="file" accept="image/*" onchange="handleBranchImgUpload(this)" style="display:none;"></label>
+        </div>
+        <input id="mBranchImgUrl" class="input" placeholder="Or paste branch image URL..." value="${pendingBranchImg.startsWith('data:')?'':pendingBranchImg}" oninput="pendingBranchImg=this.value;document.getElementById('mBranchImgPrev').src=sanitizeImgSrc(pendingBranchImg)" />
+      </div>
+    </div>
     <div><label class="field-label">Branch Name</label><input id="ebName" class="input" value="${b.name}" /></div>
     <div class="grid-2">
       <div><label class="field-label">Location</label><input id="ebLoc" class="input" value="${b.location || ''}" /></div>
@@ -2160,6 +2244,7 @@ function saveBranchEdit(id) {
   const name = document.getElementById('ebName').value.trim();
   if (!name) { showToast('Branch name required'); return; }
   b.name = name;
+  b.image = pendingBranchImg || b.image || '';
   b.location = document.getElementById('ebLoc').value.trim() || 'UAE';
   b.manager = document.getElementById('ebMgr').value.trim() || 'Main Owner';
   b.address = document.getElementById('ebAddr').value.trim() || '-';
@@ -2169,6 +2254,116 @@ function saveBranchEdit(id) {
   closeModal();
   showToast('Branch updated');
   renderApp(true);
+}
+
+// --- Email Marketing & Google Ecosystem Sync (Accessed via Advance Menu) ---
+function getLocalMarketingList() {
+  try {
+    const map = JSON.parse(localStorage.getItem('24buyseven_marketing_subs') || '{}');
+    return Object.values(map).sort((a, b) => String(b.subscribedAt || '').localeCompare(String(a.subscribedAt || '')));
+  } catch (e) { return []; }
+}
+
+function renderMarketingRows(list) {
+  if (!list || !list.length) {
+    return '<div class="text-muted" style="text-align:center;padding:16px 8px;">No subscribers yet. Registered users and manual subscriptions appear here automatically.</div>';
+  }
+  return list.map(s => `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px;">
+      <div style="min-width:0;flex:1;">
+        <div class="wrap-text" style="font-weight:600;">${s.name || 'Subscriber'} <span class="badge badge-green" style="font-size:10px;padding:1px 6px;">${s.status || 'Subscribed'}</span></div>
+        <div class="text-muted wrap-text" style="font-size:11px;">${s.email}</div>
+      </div>
+      <div style="text-align:right;flex-shrink:0;">
+        <div style="font-size:11px;font-weight:600;">${s.source || 'Subscription'}</div>
+        <div class="text-muted tabular" style="font-size:10px;">${(s.subscribedAt || '').slice(0, 10)}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderMarketing() {
+  const list = getLocalMarketingList();
+  setTimeout(() => { refreshMarketingUI(); }, 40);
+  return `
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Email Marketing &amp; Subscriptions</h2>
+          <div class="text-muted">Auto-captures new sign-ups &amp; syncs with Google Contacts / Gmail</div>
+        </div>
+        <button class="btn-outline" onclick="refreshMarketingUI()">↻ Sync List</button>
+      </div>
+      <div class="grid-2" style="gap:8px;margin-bottom:8px;">
+        <div><label class="field-label">Subscriber Name</label><input id="mktSubName" class="input" placeholder="e.g. Sara Ahmed" /></div>
+        <div><label class="field-label">Email Address</label><input id="mktSubEmail" class="input" type="email" placeholder="customer@gmail.com" /></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-primary" onclick="subscribeMarketingEmail()">Subscribe &amp; Save</button>
+        <button class="btn-outline" onclick="exportMarketingCSV()">Export Google Contacts CSV</button>
+        <button class="btn-outline" onclick="openGmailCampaign()">Compose in Gmail</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Mailing List (<span id="mktSubCount">${list.length}</span>)</h2>
+        <span class="badge badge-gold">Cloud Synced</span>
+      </div>
+      <div id="mktSubList">${renderMarketingRows(list)}</div>
+    </div>
+  `;
+}
+
+async function refreshMarketingUI() {
+  if (!window.fetchMarketingSubscribers) return;
+  try {
+    const list = await window.fetchMarketingSubscribers();
+    const el = document.getElementById('mktSubList');
+    const cnt = document.getElementById('mktSubCount');
+    if (el) el.innerHTML = renderMarketingRows(list);
+    if (cnt) cnt.textContent = String(list.length);
+  } catch (e) {}
+}
+
+async function subscribeMarketingEmail() {
+  const name = (document.getElementById('mktSubName')?.value || '').trim();
+  const email = (document.getElementById('mktSubEmail')?.value || '').trim().toLowerCase();
+  if (!email || !email.includes('@')) { showToast('Enter a valid email address'); return; }
+  if (window.syncMarketingSubscriber) {
+    await window.syncMarketingSubscriber({ email, name: name || email.split('@')[0], source: 'Manual Subscription' });
+  } else {
+    const mReg = JSON.parse(localStorage.getItem('24buyseven_marketing_subs') || '{}');
+    const sk = email.replace(/[^a-z0-9_]/gi, '_');
+    const now = new Date().toISOString();
+    mReg[sk] = { key: sk, email, name: name || email.split('@')[0], source: 'Manual Subscription', status: 'Subscribed', subscribedAt: now, updatedAt: now };
+    localStorage.setItem('24buyseven_marketing_subs', JSON.stringify(mReg));
+  }
+  if (document.getElementById('mktSubName')) document.getElementById('mktSubName').value = '';
+  if (document.getElementById('mktSubEmail')) document.getElementById('mktSubEmail').value = '';
+  showToast('Subscriber added to mailing list');
+  refreshMarketingUI();
+}
+
+function exportMarketingCSV() {
+  const list = getLocalMarketingList();
+  if (!list.length) { showToast('No subscribers to export yet'); return; }
+  const rows = [['Name', 'E-mail 1 - Value', 'Source', 'Status', 'Subscribed Date']];
+  list.forEach(s => rows.push([s.name || '', s.email, s.source || '', s.status || 'Subscribed', (s.subscribedAt || '').slice(0, 10)]));
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = '24BuySeven_GoogleContacts_Subscribers.csv';
+  a.click();
+  showToast('Downloaded Google Contacts / Sheets CSV');
+}
+
+function openGmailCampaign() {
+  const list = getLocalMarketingList();
+  if (!list.length) { showToast('No subscribers in mailing list yet'); return; }
+  const bcc = encodeURIComponent(list.map(s => s.email).join(','));
+  const subj = encodeURIComponent(`${erp.settings.businessName || '24BuySeven'} — New Arrivals & Offers`);
+  window.open(`https://mail.google.com/mail/?view=cm&fs=1&bcc=${bcc}&su=${subj}`, '_blank', 'noopener');
 }
 function deleteBranch(id) {
   if (!Array.isArray(erp.branches) || erp.branches.length <= 1) return;

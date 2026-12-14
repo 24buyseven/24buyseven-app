@@ -921,7 +921,7 @@ window.renderSettingsModule = function() {
         <div style="display:flex;gap:14px;align-items:center;">
           <img id="setLogoPrev" src="${s.logo || window.FALLBACK_IMG}" class="thumb-lg" />
           <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
-            <label class="btn-outline" style="text-align:center;cursor:pointer;">📷 Upload New Business Logo<input type="file" accept="image/*" onchange="handleSettingsLogo(this)" style="display:none;" /></label>
+            <label class="btn-outline" style="text-align:center;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">${ico('camera', 14)} Upload New Business Logo<input type="file" accept="image/*" onchange="handleSettingsLogo(this)" style="display:none;" /></label>
             <input id="setLogoUrl" class="input" value="${s.logo}" placeholder="Logo path or URL" />
           </div>
         </div>

@@ -283,6 +283,7 @@ window.createAccountERPState = function(userObj) {
     ],
     products: [],
     stockHistory: [],
+    transfers: [],
     stockTransfers: [],
     sales: [],
     purchases: [],

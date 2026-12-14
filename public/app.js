@@ -90,10 +90,12 @@ window.applyRemoteState = function(remote, key) {
   try {
     const keys = [
       'products', 'sales', 'expenses', 'purchases', 'branches',
-      'stockTransfers', 'stockHistory', 'customers', 'suppliers',
+      'transfers', 'stockTransfers', 'stockHistory', 'customers', 'suppliers',
       'investors', 'cashLedger', 'users', 'auditLogs'
     ];
     keys.forEach(k => { if (Array.isArray(remote[k])) erp[k] = remote[k]; });
+    if (!Array.isArray(erp.transfers)) erp.transfers = Array.isArray(erp.stockTransfers) ? erp.stockTransfers : [];
+    if (!Array.isArray(erp.stockTransfers)) erp.stockTransfers = erp.transfers;
     if (remote.settings && typeof remote.settings === 'object') {
       erp.settings = { ...erp.settings, ...remote.settings };
       if (window.isMainOwnerEmail && window.isMainOwnerEmail(erp.settings.adminEmail)) {
@@ -2041,7 +2043,17 @@ function applyStockAdjust(sku) {
 }
 
 // --- Branches & Transfers (Accessed via Advance Menu) ---
+function getTransfersList() {
+  if (!Array.isArray(erp.transfers)) {
+    erp.transfers = Array.isArray(erp.stockTransfers) ? erp.stockTransfers : [];
+  }
+  erp.stockTransfers = erp.transfers;
+  return erp.transfers;
+}
+
 function renderBranches() {
+  const branches = Array.isArray(erp.branches) ? erp.branches : [];
+  const transfers = getTransfersList();
   return `
     <div class="card">
       <div class="card-header">
@@ -2049,16 +2061,16 @@ function renderBranches() {
         <button class="btn-primary" onclick="openNewBranchModal()">+ Add Branch</button>
       </div>
       <div class="kpi-grid-2">
-        ${erp.branches.map(b => `
+        ${branches.map(b => `
           <div class="card" style="background:var(--bg-elevated);">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span class="badge badge-gold">${b.id}</span>
               <button class="btn-outline" style="min-height:28px;padding:2px 8px;font-size:11px;" onclick="openEditBranchModal('${b.id}')">Edit</button>
             </div>
             <h3 class="font-display" style="margin:6px 0 2px;font-size:15px;">${b.name}</h3>
-            <div class="text-muted">${b.location}</div>
-            <div class="text-muted">Mgr: ${b.manager}</div>
-            <div style="margin-top:8px;font-size:12px;">Cash: <strong class="text-green tabular nowrap">${fmt(b.cashBalance)}</strong></div>
+            <div class="text-muted">${b.location || 'Primary'}</div>
+            <div class="text-muted">Mgr: ${b.manager || 'Owner'}</div>
+            <div style="margin-top:8px;font-size:12px;">Cash: <strong class="text-green tabular nowrap">${fmt(b.cashBalance || 0)}</strong></div>
           </div>
         `).join('')}
       </div>
@@ -2069,27 +2081,31 @@ function renderBranches() {
         <div><h2 class="card-title">Stock Transfers</h2><div class="text-muted">Prevents double-counting during transit</div></div>
         <button class="btn-primary" onclick="openTransferModal()">+ New Transfer</button>
       </div>
-      <div class="table-wrap">
-        <table class="erp-table">
-          <thead><tr><th>ID</th><th>Route</th><th>SKU</th><th>Qty</th><th>Status</th><th>Action</th></tr></thead>
-          <tbody>
-            ${erp.transfers.map(t => {
-              const fromB = erp.branches.find(b => b.id === t.fromBranchId)?.name || t.fromBranchId;
-              const toB = erp.branches.find(b => b.id === t.toBranchId)?.name || t.toBranchId;
-              return `
-                <tr>
-                  <td data-label="ID"><span class="badge badge-gold">${t.id}</span></td>
-                  <td data-label="Route"><div class="cell-stack"><span>${fromB}</span><span>→ <strong>${toB}</strong></span></div></td>
-                  <td data-label="SKU">${t.sku}</td>
-                  <td data-label="Qty" class="tabular">${t.qty}</td>
-                  <td data-label="Status"><span class="badge ${t.status==='Received'?'badge-green':'badge-amber'}">${t.status}</span></td>
-                  <td class="cell-actions">${t.status === 'In Transit' ? `<button class="btn-primary" style="padding:5px 10px;font-size:11px;" onclick="confirmTransfer('${t.id}')">Confirm Receipt</button>` : `<span class="text-muted">${t.receivedBy}</span>`}</td>
-                </tr>
-              `;
-            }).join('')}
-          </tbody>
-        </table>
-      </div>
+      ${transfers.length === 0 ? `
+        <div class="text-muted" style="text-align:center;padding:18px 8px;">No stock transfers recorded yet. Add 2+ branches and tap <strong>+ New Transfer</strong> to move stock.</div>
+      ` : `
+        <div class="table-wrap">
+          <table class="erp-table">
+            <thead><tr><th>ID</th><th>Route</th><th>SKU</th><th>Qty</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              ${transfers.map(t => {
+                const fromB = branches.find(b => b.id === t.fromBranchId)?.name || t.fromBranchId;
+                const toB = branches.find(b => b.id === t.toBranchId)?.name || t.toBranchId;
+                return `
+                  <tr>
+                    <td data-label="ID"><span class="badge badge-gold">${t.id}</span></td>
+                    <td data-label="Route"><div class="cell-stack"><span>${fromB}</span><span>→ <strong>${toB}</strong></span></div></td>
+                    <td data-label="SKU">${t.sku}</td>
+                    <td data-label="Qty" class="tabular">${t.qty}</td>
+                    <td data-label="Status"><span class="badge ${t.status==='Received'?'badge-green':'badge-amber'}">${t.status}</span></td>
+                    <td class="cell-actions">${t.status === 'In Transit' ? `<button class="btn-primary" style="padding:5px 10px;font-size:11px;" onclick="confirmTransfer('${t.id}')">Confirm Receipt</button>` : `<span class="text-muted">${t.receivedBy || 'Received'}</span>`}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
     </div>
   `;
 }
@@ -2106,29 +2122,31 @@ function openNewBranchModal() {
 }
 function createBranch() {
   const name = document.getElementById('nbName').value.trim();
-  if (!name) return;
-  const id = 'BR-0' + (erp.branches.length + 1);
-  erp.branches.push({ id, name, location: document.getElementById('nbLoc').value.trim() || 'UAE', address: '-', manager: document.getElementById('nbMgr').value.trim() || 'Main Owner', phone: erp.settings.phone, cashBalance: parseFloat(document.getElementById('nbCash').value) || 0 });
-  erp.products.forEach(p => p.branchStock[id] = 0);
+  if (!name) { showToast('Branch name required'); return; }
+  if (!Array.isArray(erp.branches)) erp.branches = [];
+  const nextNum = erp.branches.length + 1;
+  const id = 'BR-' + String(nextNum).padStart(2, '0');
+  erp.branches.push({ id, name, location: document.getElementById('nbLoc').value.trim() || 'UAE', address: '-', manager: document.getElementById('nbMgr').value.trim() || 'Main Owner', phone: erp.settings.phone || '', cashBalance: parseFloat(document.getElementById('nbCash').value) || 0 });
+  (erp.products || []).forEach(p => { if (!p.branchStock) p.branchStock = {}; p.branchStock[id] = 0; });
   logAudit(`Created branch ${id}: ${name}`);
   closeModal();
   showToast('Branch added');
   renderApp(true);
 }
 function openEditBranchModal(id) {
-  const b = erp.branches.find(x => x.id === id);
+  const b = (erp.branches || []).find(x => x.id === id);
   if (!b) return;
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;"><strong class="font-display">Edit Branch — ${b.id}</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
     <div><label class="field-label">Branch Name</label><input id="ebName" class="input" value="${b.name}" /></div>
     <div class="grid-2">
-      <div><label class="field-label">Location</label><input id="ebLoc" class="input" value="${b.location}" /></div>
-      <div><label class="field-label">Manager</label><input id="ebMgr" class="input" value="${b.manager}" /></div>
+      <div><label class="field-label">Location</label><input id="ebLoc" class="input" value="${b.location || ''}" /></div>
+      <div><label class="field-label">Manager</label><input id="ebMgr" class="input" value="${b.manager || ''}" /></div>
     </div>
     <div><label class="field-label">Address</label><input id="ebAddr" class="input" value="${b.address || ''}" /></div>
     <div class="grid-2">
       <div><label class="field-label">Phone</label><input id="ebPhone" class="input" value="${b.phone || ''}" /></div>
-      <div><label class="field-label">Cash Balance (${erp.settings.currency})</label><input id="ebCash" class="input tabular" type="number" value="${b.cashBalance}" /></div>
+      <div><label class="field-label">Cash Balance (${erp.settings.currency})</label><input id="ebCash" class="input tabular" type="number" value="${b.cashBalance || 0}" /></div>
     </div>
     <div style="display:flex;gap:8px;">
       ${erp.branches.length > 1 ? `<button class="btn-outline text-red" onclick="deleteBranch('${b.id}')">Delete</button>` : ''}
@@ -2137,7 +2155,7 @@ function openEditBranchModal(id) {
   `);
 }
 function saveBranchEdit(id) {
-  const b = erp.branches.find(x => x.id === id);
+  const b = (erp.branches || []).find(x => x.id === id);
   if (!b) return;
   const name = document.getElementById('ebName').value.trim();
   if (!name) { showToast('Branch name required'); return; }
@@ -2153,7 +2171,7 @@ function saveBranchEdit(id) {
   renderApp(true);
 }
 function deleteBranch(id) {
-  if (erp.branches.length <= 1) return;
+  if (!Array.isArray(erp.branches) || erp.branches.length <= 1) return;
   erp.branches = erp.branches.filter(x => x.id !== id);
   if (erp.selectedBranchId === id) erp.selectedBranchId = 'ALL';
   logAudit(`Deleted branch ${id}`);
@@ -2162,38 +2180,58 @@ function deleteBranch(id) {
   renderApp(true);
 }
 function openTransferModal() {
+  const branches = erp.branches || [];
+  const products = erp.products || [];
+  if (branches.length < 2) {
+    showToast('Add at least 2 branches first to transfer stock');
+    return;
+  }
+  if (!products.length) {
+    showToast('Add a product first before creating a transfer');
+    return;
+  }
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;"><strong class="font-display">New Stock Transfer</strong><button class="btn-outline" onclick="closeModal()">✕</button></div>
     <div class="grid-2">
-      <div><label class="field-label">From Branch</label><select id="trFrom" class="select">${erp.branches.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}</select></div>
-      <div><label class="field-label">To Branch</label><select id="trTo" class="select">${erp.branches.map((b, i) => `<option value="${b.id}" ${i===1?'selected':''}>${b.name}</option>`).join('')}</select></div>
+      <div><label class="field-label">From Branch</label><select id="trFrom" class="select">${branches.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}</select></div>
+      <div><label class="field-label">To Branch</label><select id="trTo" class="select">${branches.map((b, i) => `<option value="${b.id}" ${i===1?'selected':''}>${b.name}</option>`).join('')}</select></div>
     </div>
-    <div><label class="field-label">Product</label><select id="trSku" class="select">${erp.products.map(p => `<option value="${p.sku}">${p.sku} • ${p.name}</option>`).join('')}</select></div>
-    <div><label class="field-label">Quantity</label><input id="trQty" class="input tabular" type="number" value="2" min="1" /></div>
+    <div><label class="field-label">Product</label><select id="trSku" class="select">${products.map(p => `<option value="${p.sku}">${p.sku} • ${p.name}</option>`).join('')}</select></div>
+    <div><label class="field-label">Quantity</label><input id="trQty" class="input tabular" type="number" value="1" min="1" /></div>
     <button class="btn-primary w-full" onclick="createTransfer()">Send Transfer</button>
   `);
 }
 function createTransfer() {
   const fromB = document.getElementById('trFrom').value, toB = document.getElementById('trTo').value;
   const sku = document.getElementById('trSku').value, qty = parseInt(document.getElementById('trQty').value, 10) || 0;
-  if (fromB === toB || qty <= 0) { showToast('Invalid branch or qty'); return; }
-  const p = erp.products.find(x => x.sku === sku);
+  if (fromB === toB || qty <= 0) { showToast('Select two different branches and qty > 0'); return; }
+  const p = (erp.products || []).find(x => x.sku === sku);
+  if (!p) { showToast('Product not found'); return; }
+  if (!p.branchStock) p.branchStock = {};
   const avail = Number(p.branchStock[fromB] || 0);
-  if (avail < qty) { showToast(`Only ${avail} available`); return; }
+  if (avail < qty) { showToast(`Only ${avail} available in selected branch`); return; }
   p.branchStock[fromB] = avail - qty;
-  const id = 'TRF-' + (501 + erp.transfers.length);
-  erp.transfers.unshift({ id, date: nowStr(), fromBranchId: fromB, toBranchId: toB, sku, qty, sentBy: currentUser().name, status: 'In Transit', receivedBy: null });
+  const transfers = getTransfersList();
+  const id = 'TRF-' + (501 + transfers.length);
+  transfers.unshift({ id, date: nowStr(), fromBranchId: fromB, toBranchId: toB, sku, qty, sentBy: currentUser()?.name || 'Owner', status: 'In Transit', receivedBy: null });
+  erp.stockTransfers = transfers;
+  logAudit(`Created stock transfer ${id}: ${qty}x ${sku} (${fromB} -> ${toB})`);
   closeModal();
   showToast(`Transfer ${id} sent`);
   renderApp(true);
 }
 function confirmTransfer(id) {
-  const t = erp.transfers.find(x => x.id === id);
+  const transfers = getTransfersList();
+  const t = transfers.find(x => x.id === id);
   if (!t || t.status === 'Received') return;
-  const p = erp.products.find(x => x.sku === t.sku);
-  p.branchStock[t.toBranchId] = Number(p.branchStock[t.toBranchId] || 0) + t.qty;
+  const p = (erp.products || []).find(x => x.sku === t.sku);
+  if (p) {
+    if (!p.branchStock) p.branchStock = {};
+    p.branchStock[t.toBranchId] = Number(p.branchStock[t.toBranchId] || 0) + t.qty;
+  }
   t.status = 'Received';
-  t.receivedBy = currentUser().name;
+  t.receivedBy = currentUser()?.name || 'Owner';
+  logAudit(`Received stock transfer ${t.id}`);
   showToast(`Transfer ${t.id} received`);
   renderApp(true);
 }

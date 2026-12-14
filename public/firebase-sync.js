@@ -40,7 +40,7 @@ async function resolveFirebaseConfig() {
     const saved = localStorage.getItem(FB_CONFIG_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (parsed && parsed.apiKey && parsed.appId) return parsed;
+      if (parsed && parsed.apiKey && (parsed.appId || parsed.projectId)) return parsed;
     }
   } catch (e) {}
 
@@ -51,23 +51,25 @@ async function resolveFirebaseConfig() {
       const res = await fetch('/__/firebase/init.json', { cache: 'no-store' });
       if (res.ok) {
         const hosted = await res.json();
-        if (hosted && hosted.apiKey && hosted.appId) return hosted;
+        if (hosted && hosted.apiKey && (hosted.appId || hosted.projectId)) return hosted;
       }
     } catch (e) {}
   }
 
-  if (DEFAULT_FB_CONFIG.apiKey && DEFAULT_FB_CONFIG.appId) return DEFAULT_FB_CONFIG;
+  if (DEFAULT_FB_CONFIG.apiKey && DEFAULT_FB_CONFIG.projectId) return DEFAULT_FB_CONFIG;
   return null;
 }
 
 function extractSyncPayload(state, meta = {}) {
+  const trList = state.transfers || state.stockTransfers || [];
   return {
     products: state.products || [],
     sales: state.sales || [],
     expenses: state.expenses || [],
     purchases: state.purchases || [],
     branches: state.branches || [],
-    stockTransfers: state.stockTransfers || [],
+    transfers: trList,
+    stockTransfers: trList,
     stockHistory: state.stockHistory || [],
     customers: state.customers || [],
     suppliers: state.suppliers || [],
@@ -118,7 +120,7 @@ async function initFirebase() {
 
   try {
     const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js');
-    const { getFirestore, doc, setDoc, getDoc, onSnapshot, enableIndexedDbPersistence } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js');
+    const { getFirestore, doc, setDoc, getDoc, getDocs, collection, onSnapshot, enableIndexedDbPersistence } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js');
     const { getAuth, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
 
     const app = getApps().length ? getApps()[0] : initializeApp(config);
@@ -130,6 +132,8 @@ async function initFirebase() {
     _setDocFn = setDoc;
     _getDocFn = getDoc;
     _onSnapshotFn = onSnapshot;
+    window._fbGetDocsFn = getDocs;
+    window._fbCollectionFn = collection;
     window._fbSyncState.hasCloud = true;
     setSyncStatus('Live Cloud', 'live');
 
@@ -279,20 +283,92 @@ async function initFirebase() {
       }
     };
 
+    const mergeLocalAccountsInto = (targetMap) => {
+      try {
+        const localAccts = JSON.parse(localStorage.getItem('24buyseven_accounts') || '{}');
+        Object.values(localAccts).forEach((acc) => {
+          if (!acc) return;
+          const rawEmail = (acc.email || '').trim().toLowerCase();
+          const rawPhone = (acc.phone || '').trim();
+          const isOwner = Boolean(rawEmail && window.isMainOwnerEmail && window.isMainOwnerEmail(rawEmail));
+          const keySrc = isOwner ? 'main_owner' : (rawEmail || rawPhone || acc.id || 'unknown');
+          const safeKey = keySrc.replace(/[^a-z0-9_]/gi, '_');
+          if (!targetMap[safeKey]) {
+            targetMap[safeKey] = {
+              key: safeKey,
+              uid: acc.id || '',
+              name: acc.name || acc.businessName || (isOwner ? 'Main Owner' : (rawEmail ? rawEmail.split('@')[0] : 'User')),
+              email: isOwner ? '' : rawEmail,
+              phone: rawPhone,
+              provider: 'Email',
+              isOwner,
+              lastAction: 'Existing Account',
+              signUpAt: acc.createdAt || new Date().toISOString(),
+              lastSignInAt: acc.lastSignInAt || acc.createdAt || new Date().toISOString(),
+              signInCount: Number(acc.signInCount || 1)
+            };
+          }
+        });
+      } catch (e) {}
+    };
+
     window.fetchRegisteredUsers = async () => {
       let merged = {};
       try { merged = JSON.parse(localStorage.getItem('24buyseven_user_registry') || '{}'); } catch (e) {}
+      mergeLocalAccountsInto(merged);
+
       if (_db && _docFn && _getDocFn) {
         try {
           const snap = await _getDocFn(_docFn(_db, 'shops', '_user_registry'));
           if (snap.exists() && snap.data().users) {
             merged = { ...merged, ...snap.data().users };
-            try { localStorage.setItem('24buyseven_user_registry', JSON.stringify(merged)); } catch (e) {}
+          }
+        } catch (e) {}
+
+        // Also discover any existing user shop documents in Firestore
+        if (window._fbGetDocsFn && window._fbCollectionFn) {
+          try {
+            const allShops = await window._fbGetDocsFn(window._fbCollectionFn(_db, 'shops'));
+            allShops.forEach((docSnap) => {
+              if (docSnap.id === '_user_registry') return;
+              const d = docSnap.data() || {};
+              const shopUsers = Array.isArray(d.users) ? d.users : [];
+              const primary = shopUsers[0] || {};
+              const rawEmail = (primary.email || d.settings?.adminEmail || '').trim().toLowerCase();
+              const isOwner = docSnap.id === 'main' || Boolean(rawEmail && window.isMainOwnerEmail && window.isMainOwnerEmail(rawEmail));
+              const keySrc = isOwner ? 'main_owner' : (rawEmail || docSnap.id);
+              const safeKey = keySrc.replace(/[^a-z0-9_]/gi, '_');
+              if (!merged[safeKey]) {
+                merged[safeKey] = {
+                  key: safeKey,
+                  uid: primary.id || docSnap.id,
+                  name: primary.name || d.settings?.businessName || (isOwner ? 'Main Owner' : docSnap.id),
+                  email: isOwner ? '' : rawEmail,
+                  phone: primary.phone || d.settings?.phone || '',
+                  provider: 'Cloud Shop',
+                  isOwner,
+                  lastAction: 'Active Shop',
+                  signUpAt: d.updatedAt || new Date().toISOString(),
+                  lastSignInAt: d.updatedAt || new Date().toISOString(),
+                  signInCount: 1
+                };
+              }
+            });
+          } catch (e) {}
+        }
+
+        try {
+          localStorage.setItem('24buyseven_user_registry', JSON.stringify(merged));
+          if (_setDocFn && Object.keys(merged).length > 0) {
+            await _setDocFn(_docFn(_db, 'shops', '_user_registry'), { users: merged, updatedAt: new Date().toISOString() }, { merge: true });
           }
         } catch (e) {}
       }
       return Object.values(merged).sort((a, b) => String(b.lastSignInAt || '').localeCompare(String(a.lastSignInAt || '')));
     };
+
+    // Backfill existing users to Firestore registry in background
+    window.fetchRegisteredUsers().catch(() => {});
 
     if (_resolveFirebaseReady) _resolveFirebaseReady(true);
   } catch (e) {

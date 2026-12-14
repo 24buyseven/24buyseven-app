@@ -1,12 +1,12 @@
-const CACHE_NAME = '24buyseven-v23';
+const CACHE_NAME = '24buyseven-v24';
 const ASSETS = [
   '/',
   '/index.html',
-  '/styles.css?v=23',
-  '/data.js?v=23',
-  '/modules.js?v=23',
-  '/app.js?v=23',
-  '/firebase-sync.js?v=23',
+  '/styles.css?v=24',
+  '/data.js?v=24',
+  '/modules.js?v=24',
+  '/app.js?v=24',
+  '/firebase-sync.js?v=24',
   '/manifest.webmanifest',
   '/assets/app_icon_512x512.png'
 ];
@@ -27,8 +27,9 @@ self.addEventListener('activate', (e) => {
 // Network-first so updates deploy immediately, falling back to cache when offline
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  const req = e.request.mode === 'navigate' ? new Request(e.request, { cache: 'no-store' }) : e.request;
   e.respondWith(
-    fetch(e.request)
+    fetch(req)
       .then((res) => {
         if (res && res.status === 200) {
           const copy = res.clone();

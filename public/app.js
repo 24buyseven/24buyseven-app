@@ -127,32 +127,121 @@ const CURRENCY_RATES = {
 
 const LANG_PACK = {
   en: {
-    dir: 'ltr', menu: 'Menu', allNav: 'Navigation & Tools', profile: 'Profile',
+    label: 'English', dir: 'ltr', menu: 'Menu', allNav: 'Navigation & Tools', profile: 'Profile',
     add: 'Add', sales: 'Sales', stock: 'Stock', report: 'Report',
     branches: 'Branches & Transfers', purchases: 'Purchases & Stock',
     customers: 'Customers & Wholesale', investors: 'Investors & Cash',
-    marketing: 'Email Marketing', users: 'Users & Activity', settings: 'Brand & Settings'
+    marketing: 'Email Marketing', users: 'Users & Activity', settings: 'Brand & Settings',
+    addCat: '+ Add Category', delCat: 'Delete Category', edit: 'Edit', print: 'Print', del: 'Delete',
+    save: 'SAVE', cancel: 'Cancel', category: 'Category', allCats: 'All Categories', reportingPeriod: 'Reporting Period'
   },
   ar: {
-    dir: 'rtl', menu: 'القائمة', allNav: 'التنقل والأدوات', profile: 'الملف',
+    label: 'العربية (Arabic)', dir: 'rtl', menu: 'القائمة', allNav: 'التنقل والأدوات', profile: 'الملف الشخصي',
     add: 'إضافة', sales: 'المبيعات', stock: 'المخزون', report: 'التقارير',
     branches: 'الفروع والتحويلات', purchases: 'المشتريات والمخزون',
     customers: 'العملاء والجملة', investors: 'المستثمرون والنقد',
-    marketing: 'التسويق عبر البريد', users: 'المستخدمون والنشاط', settings: 'العلامة والإعدادات'
+    marketing: 'التسويق عبر البريد', users: 'المستخدمون والنشاط', settings: 'العلامة والإعدادات',
+    addCat: '+ إضافة فئة', delCat: 'حذف الفئة', edit: 'تعديل', print: 'طباعة', del: 'حذف',
+    save: 'حفظ', cancel: 'إلغاء', category: 'الفئة', allCats: 'كل الفئات', reportingPeriod: 'فترة التقرير'
   },
   hi: {
-    dir: 'ltr', menu: 'मेनू', allNav: 'नेविगेशन और टूल्स', profile: 'प्रोफ़ाइल',
+    label: 'हिन्दी (Hindi)', dir: 'ltr', menu: 'मेनू', allNav: 'नेविगेशन और टूल्स', profile: 'प्रोफ़ाइल',
     add: 'जोड़ें', sales: 'बिक्री', stock: 'स्टॉक', report: 'रिपोर्ट',
     branches: 'शाखाएं और ट्रांसफर', purchases: 'खरीद और स्टॉक',
     customers: 'ग्राहक और थोक', investors: 'निवेशक और नकद',
-    marketing: 'ईमेल मार्केटिंग', users: 'उपयोगकर्ता और गतिविधि', settings: 'ब्रांड और सेटिंग्स'
+    marketing: 'ईमेल मार्केटिंग', users: 'उपयोगकर्ता और गतिविधि', settings: 'ब्रांड और सेटिंग्स',
+    addCat: '+ श्रेणी जोड़ें', delCat: 'श्रेणी हटाएं', edit: 'संपादित करें', print: 'प्रिंट', del: 'हटाएं',
+    save: 'सहेजें', cancel: 'रद्द करें', category: 'श्रेणी', allCats: 'सभी श्रेणियाँ', reportingPeriod: 'रिपोर्ट अवधि'
   },
   ur: {
-    dir: 'rtl', menu: 'مینو', allNav: 'نیویگیشن اور ٹولز', profile: 'پروفائل',
+    label: 'اردو (Urdu)', dir: 'rtl', menu: 'مینو', allNav: 'نیویگیشن اور ٹولز', profile: 'پروفائل',
     add: 'شامل کریں', sales: 'فروخت', stock: 'اسٹاک', report: 'رپورٹ',
     branches: 'برانچز اور ٹرانسفر', purchases: 'خریداری اور اسٹاک',
     customers: 'کسٹمرز اور ہول سیل', investors: 'سرمایہ کار اور نقد',
-    marketing: 'ای میل مارکیٹنگ', users: 'صارفین اور سرگرمی', settings: 'برانڈ اور سیٹنگز'
+    marketing: 'ای میل مارکیٹنگ', users: 'صارفین اور سرگرمی', settings: 'برانڈ اور سیٹنگز',
+    addCat: '+ زمرہ شامل کریں', delCat: 'زمرہ حذف کریں', edit: 'ترمیم', print: 'پرنٹ', del: 'حذف کریں',
+    save: 'محفوظ کریں', cancel: 'منسوخ', category: 'زمرہ', allCats: 'تمام زمرے', reportingPeriod: 'رپورٹ کی مدت'
+  },
+  tl: {
+    label: 'Tagalog / Filipino', dir: 'ltr', menu: 'Menu', allNav: 'Nabigasyon at Mga Tool', profile: 'Profile',
+    add: 'Dagdag', sales: 'Benta', stock: 'Imbentaryo', report: 'Ulat',
+    branches: 'Mga Sangay at Lipat', purchases: 'Mga Bili at Stock',
+    customers: 'Mga Customer at Pakyawan', investors: 'Mga Mamumuhunan at Pera',
+    marketing: 'Email Marketing', users: 'Mga User at Aktibidad', settings: 'Brand at Mga Setting',
+    addCat: '+ Magdagdag ng Kategorya', delCat: 'Tanggalin ang Kategorya', edit: 'I-edit', print: 'I-print', del: 'Tanggalin',
+    save: 'I-SAVE', cancel: 'Kanselahin', category: 'Kategorya', allCats: 'Lahat ng Kategorya', reportingPeriod: 'Panahon ng Ulat'
+  },
+  es: {
+    label: 'Español (Spanish)', dir: 'ltr', menu: 'Menú', allNav: 'Navegación y Herramientas', profile: 'Perfil',
+    add: 'Añadir', sales: 'Ventas', stock: 'Inventario', report: 'Informe',
+    branches: 'Sucursales y Traslados', purchases: 'Compras y Stock',
+    customers: 'Clientes y Mayoreo', investors: 'Inversores y Caja',
+    marketing: 'Email Marketing', users: 'Usuarios y Actividad', settings: 'Marca y Ajustes',
+    addCat: '+ Añadir Categoría', delCat: 'Eliminar Categoría', edit: 'Editar', print: 'Imprimir', del: 'Eliminar',
+    save: 'GUARDAR', cancel: 'Cancelar', category: 'Categoría', allCats: 'Todas las Categorías', reportingPeriod: 'Período del Informe'
+  },
+  fr: {
+    label: 'Français (French)', dir: 'ltr', menu: 'Menu', allNav: 'Navigation et Outils', profile: 'Profil',
+    add: 'Ajouter', sales: 'Ventes', stock: 'Stock', report: 'Rapport',
+    branches: 'Succursales et Transferts', purchases: 'Achats et Stock',
+    customers: 'Clients et Gros', investors: 'Investisseurs et Caisse',
+    marketing: 'Email Marketing', users: 'Utilisateurs et Activité', settings: 'Marque et Paramètres',
+    addCat: '+ Ajouter Catégorie', delCat: 'Supprimer Catégorie', edit: 'Modifier', print: 'Imprimer', del: 'Supprimer',
+    save: 'ENREGISTRER', cancel: 'Annuler', category: 'Catégorie', allCats: 'Toutes les Catégories', reportingPeriod: 'Période du Rapport'
+  },
+  zh: {
+    label: '中文 (Mandarin)', dir: 'ltr', menu: '菜单', allNav: '导航与工具', profile: '个人资料',
+    add: '添加', sales: '销售', stock: '库存', report: '报表',
+    branches: '分店与调拨', purchases: '采购与库存',
+    customers: '客户与批发', investors: '投资者与现金',
+    marketing: '邮件营销', users: '用户与动态', settings: '品牌与设置',
+    addCat: '+ 添加分类', delCat: '删除分类', edit: '编辑', print: '打印', del: '删除',
+    save: '保存', cancel: '取消', category: '分类', allCats: '所有分类', reportingPeriod: '报表周期'
+  },
+  ru: {
+    label: 'Русский (Russian)', dir: 'ltr', menu: 'Меню', allNav: 'Навигация и Инструменты', profile: 'Профиль',
+    add: 'Добавить', sales: 'Продажи', stock: 'Склад', report: 'Отчёт',
+    branches: 'Филиалы и Перемещения', purchases: 'Закупки и Склад',
+    customers: 'Клиенты и Опт', investors: 'Инвесторы и Касса',
+    marketing: 'Email Маркетинг', users: 'Пользователи и Журнал', settings: 'Бренд и Настройки',
+    addCat: '+ Добавить категорию', delCat: 'Удалить категорию', edit: 'Изменить', print: 'Печать', del: 'Удалить',
+    save: 'СОХРАНИТЬ', cancel: 'Отмена', category: 'Категория', allCats: 'Все категории', reportingPeriod: 'Период отчёта'
+  },
+  pt: {
+    label: 'Português (Portuguese)', dir: 'ltr', menu: 'Menu', allNav: 'Navegação e Ferramentas', profile: 'Perfil',
+    add: 'Adicionar', sales: 'Vendas', stock: 'Estoque', report: 'Relatório',
+    branches: 'Filiais e Transferências', purchases: 'Compras e Estoque',
+    customers: 'Clientes e Atacado', investors: 'Investidores e Caixa',
+    marketing: 'Email Marketing', users: 'Usuários e Atividade', settings: 'Marca e Ajustes',
+    addCat: '+ Adicionar Categoria', delCat: 'Excluir Categoria', edit: 'Editar', print: 'Imprimir', del: 'Excluir',
+    save: 'SALVAR', cancel: 'Cancelar', category: 'Categoria', allCats: 'Todas as Categorias', reportingPeriod: 'Período do Relatório'
+  },
+  bn: {
+    label: 'বাংলা (Bengali)', dir: 'ltr', menu: 'মেনু', allNav: 'নেভিগেশন ও টুলস', profile: 'প্রোফাইল',
+    add: 'যোগ করুন', sales: 'বিক্রি', stock: 'স্টক', report: 'রিপোর্ট',
+    branches: 'শাখা ও স্থানান্তর', purchases: 'ক্রয় ও স্টক',
+    customers: 'ক্রেতা ও পাইকারি', investors: 'বিনিয়োগকারী ও নগদ',
+    marketing: 'ইমেইল মার্কেটিং', users: 'ব্যবহারকারী ও কার্যক্রম', settings: 'ব্র্যান্ড ও সেটিংস',
+    addCat: '+ বিভাগ যোগ করুন', delCat: 'বিভাগ মুছুন', edit: 'সম্পাদনা', print: 'প্রিন্ট', del: 'মুছুন',
+    save: 'সংরক্ষণ করুন', cancel: 'বাতিল', category: 'বিভাগ', allCats: 'সব বিভাগ', reportingPeriod: 'রিপোর্টের সময়কাল'
+  },
+  tr: {
+    label: 'Türkçe (Turkish)', dir: 'ltr', menu: 'Menü', allNav: 'Gezinme ve Araçlar', profile: 'Profil',
+    add: 'Ekle', sales: 'Satış', stock: 'Stok', report: 'Rapor',
+    branches: 'Şubeler ve Transferler', purchases: 'Satın Alma ve Stok',
+    customers: 'Müşteriler ve Toptan', investors: 'Yatırımcılar ve Kasa',
+    marketing: 'E-posta Pazarlama', users: 'Kullanıcılar ve İşlemler', settings: 'Marka ve Ayarlar',
+    addCat: '+ Kategori Ekle', delCat: 'Kategoriyi Sil', edit: 'Düzenle', print: 'Yazdır', del: 'Sil',
+    save: 'KAYDET', cancel: 'İptal', category: 'Kategori', allCats: 'Tüm Kategoriler', reportingPeriod: 'Rapor Dönemi'
+  },
+  fa: {
+    label: 'فارسی (Persian)', dir: 'rtl', menu: 'منو', allNav: 'ناوبری و ابزارها', profile: 'پروفایل',
+    add: 'افزودن', sales: 'فروش', stock: 'موجودی', report: 'گزارش',
+    branches: 'شعبه‌ها و انتقال', purchases: 'خرید و موجودی',
+    customers: 'مشتریان و عمده', investors: 'سرمایه‌گذاران و نقد',
+    marketing: 'بازاریابی ایمیلی', users: 'کاربران و فعالیت', settings: 'برند و تنظیمات',
+    addCat: '+ افزودن دسته‌بندی', delCat: 'حذف دسته‌بندی', edit: 'ویرایش', print: 'چاپ', del: 'حذف',
+    save: 'ذخیره', cancel: 'لغو', category: 'دسته‌بندی', allCats: 'همه دسته‌ها', reportingPeriod: 'دوره گزارش'
   }
 };
 
@@ -173,6 +262,8 @@ function applyLanguage() {
   if (menuLbl) menuLbl.textContent = pack.menu;
   const navTitle = document.querySelector('#advanceMegaMenu [data-i18n="allNav"]');
   if (navTitle) navTitle.textContent = pack.allNav;
+  const profLbl = document.querySelector('#advanceMegaMenu [data-i18n="profile"]');
+  if (profLbl) profLbl.textContent = pack.profile;
   ['add', 'sales', 'stock', 'report'].forEach(k => {
     const el = document.querySelector(`#mob-${k} span:last-child`);
     if (el) el.textContent = pack[k];
@@ -190,6 +281,179 @@ function setGlobalLanguage(lang) {
   applyLanguage();
   showToast('Language updated');
   renderApp(true);
+}
+
+const DEFAULT_PROD_CATS = ['Watches', 'Sunglasses & Optical', 'Perfumes', 'Jewelry', 'Accessories'];
+const DEFAULT_EXP_CATS = ['Stall / Table Rental', 'Packaging', 'Marketing & Advertising', 'Delivery Charges', 'Transportation', 'Employee Payments', 'Storage'];
+
+function getProductCategories() {
+  if (!erp.settings) erp.settings = {};
+  if (!Array.isArray(erp.settings.productCategories) || !erp.settings.productCategories.length) {
+    erp.settings.productCategories = [...DEFAULT_PROD_CATS];
+  }
+  const set = new Set(erp.settings.productCategories);
+  (erp.products || []).forEach(p => { if (p.category) set.add(p.category); });
+  return Array.from(set);
+}
+
+function getExpenseCategories() {
+  if (!erp.settings) erp.settings = {};
+  if (!Array.isArray(erp.settings.expenseCategories) || !erp.settings.expenseCategories.length) {
+    erp.settings.expenseCategories = [...DEFAULT_EXP_CATS];
+  }
+  const set = new Set(erp.settings.expenseCategories);
+  (erp.expenses || []).forEach(e => { if (e.category) set.add(e.category); });
+  return Array.from(set);
+}
+
+let _catReturnContext = null;
+
+function onCategorySelectChange(sel, type, onNormalFn) {
+  if (sel.value === '__ADD_NEW__') {
+    const prev = (type === 'product' ? uiState.prodCat : uiState.expSelectedCat) || '';
+    sel.value = prev;
+    openAddCategoryModal(type, sel.id);
+    return;
+  }
+  if (onNormalFn) onNormalFn(sel.value);
+}
+
+function openAddCategoryModal(type = 'product', targetSelectId = '', editSku = '') {
+  _catReturnContext = { type, targetSelectId, editSku };
+  const label = type === 'expense' ? 'Expense Category' : 'Product Category';
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display">Add ${label}</strong>
+      <button class="btn-outline" onclick="closeCategoryModal()">✕</button>
+    </div>
+    <div>
+      <label class="field-label" for="newCatNameInput">Category Name</label>
+      <input id="newCatNameInput" class="input" placeholder="e.g. ${type === 'expense' ? 'Utilities & Internet' : 'Leather Bags'}" autofocus />
+    </div>
+    <div class="grid-2">
+      <button class="btn-outline" onclick="closeCategoryModal()">${t('cancel')}</button>
+      <button class="btn-primary" onclick="saveNewCategory('${type}')">Add Category</button>
+    </div>
+  `);
+}
+
+function closeCategoryModal() {
+  const ctx = _catReturnContext;
+  _catReturnContext = null;
+  if (ctx && ctx.targetSelectId === 'mProdCat') {
+    openProductModal(ctx.editSku || null);
+  } else {
+    closeModal();
+  }
+}
+
+function saveNewCategory(type) {
+  const name = (document.getElementById('newCatNameInput')?.value || '').trim();
+  if (!name) { showToast('Enter a category name'); return; }
+  if (!erp.settings) erp.settings = {};
+  const list = type === 'expense' ? getExpenseCategories() : getProductCategories();
+  if (!list.some(c => c.toLowerCase() === name.toLowerCase())) {
+    list.push(name);
+  }
+  if (type === 'expense') {
+    erp.settings.expenseCategories = list;
+    uiState.expSelectedCat = name;
+  } else {
+    erp.settings.productCategories = list;
+    if (_catReturnContext && _catReturnContext.targetSelectId === 'stockCat') uiState.prodCat = name;
+    uiState.addSelectedCat = name;
+  }
+  logAudit(`Added ${type} category: ${name}`);
+  showToast(`Category "${name}" added`);
+  const ctx = _catReturnContext;
+  _catReturnContext = null;
+  if (ctx && ctx.targetSelectId === 'mProdCat') {
+    saveERP();
+    openProductModal(ctx.editSku || null, name);
+  } else {
+    closeModal();
+    renderApp(true);
+  }
+}
+
+function openManageCategoriesModal(type = 'product', targetSelectId = '', editSku = '') {
+  _catReturnContext = { type, targetSelectId, editSku };
+  const cats = type === 'expense' ? getExpenseCategories() : getProductCategories();
+  const title = type === 'expense' ? 'Manage Expense Categories' : 'Manage Product Categories';
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display">${title}</strong>
+      <button class="btn-outline" onclick="closeCategoryModal()">✕</button>
+    </div>
+    <button class="btn-primary w-full" onclick="openAddCategoryModal('${type}', '${targetSelectId}', '${editSku}')">${t('addCat')}</button>
+    <div style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;">
+      ${cats.map(c => {
+        const count = type === 'expense'
+          ? (erp.expenses || []).filter(e => e.category === c).length
+          : (erp.products || []).filter(p => p.category === c).length;
+        const safeC = c.replace(/'/g, "\\'");
+        return `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--bg-elevated);">
+            <div style="min-width:0;flex:1;">
+              <div class="wrap-text" style="font-weight:600;font-size:13px;">${c}</div>
+              <div class="text-muted" style="font-size:11px;">${count} ${type === 'expense' ? 'expense entries' : 'products'}</div>
+            </div>
+            <button type="button" class="btn-outline btn-danger-outline" style="min-height:30px;padding:4px 8px;" onclick="confirmDeleteCategory('${type}', '${safeC}')" title="Delete ${c}" aria-label="Delete ${c}">${ico('trash', 14)}</button>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `);
+}
+
+function confirmDeleteCategory(type, catName) {
+  const count = type === 'expense'
+    ? (erp.expenses || []).filter(e => e.category === catName).length
+    : (erp.products || []).filter(p => p.category === catName).length;
+  const itemWord = type === 'expense' ? 'expense entries' : 'products';
+  const impact = count > 0
+    ? `<strong>${count} ${itemWord}</strong> currently use this category. Deleting it will remove it from category selectors.`
+    : `No ${itemWord} currently use this category.`;
+  const safeC = catName.replace(/'/g, "\\'");
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display">Delete Category "${catName}"?</strong>
+      <button class="btn-outline" onclick="openManageCategoriesModal('${type}', '${_catReturnContext?.targetSelectId || ''}', '${_catReturnContext?.editSku || ''}')">✕</button>
+    </div>
+    <div class="card" style="background:rgba(239,68,68,0.08);border-color:rgba(239,68,68,0.35);padding:12px;">
+      <div style="font-size:13px;line-height:1.45;">Are you sure you want to permanently delete the category <strong>${catName}</strong>?</div>
+      <div class="text-muted" style="margin-top:6px;font-size:12px;">${impact}</div>
+    </div>
+    <div class="grid-2">
+      <button class="btn-outline" onclick="openManageCategoriesModal('${type}', '${_catReturnContext?.targetSelectId || ''}', '${_catReturnContext?.editSku || ''}')">${t('cancel')}</button>
+      <button class="btn-primary" style="background:var(--red);color:#fff;" onclick="deleteCategoryConfirmed('${type}', '${safeC}')">${t('del')}</button>
+    </div>
+  `);
+}
+
+function deleteCategoryConfirmed(type, catName) {
+  if (!erp.settings) erp.settings = {};
+  if (type === 'expense') {
+    const list = getExpenseCategories().filter(c => c !== catName);
+    erp.settings.expenseCategories = list.length ? list : ['Other'];
+    if (uiState.expSelectedCat === catName) uiState.expSelectedCat = erp.settings.expenseCategories[0];
+  } else {
+    const list = getProductCategories().filter(c => c !== catName);
+    erp.settings.productCategories = list.length ? list : ['Other'];
+    if (uiState.prodCat === catName) uiState.prodCat = 'ALL';
+    if (uiState.addSelectedCat === catName) uiState.addSelectedCat = erp.settings.productCategories[0];
+  }
+  logAudit(`Deleted ${type} category: ${catName}`);
+  showToast(`Deleted category "${catName}"`);
+  const ctx = _catReturnContext;
+  _catReturnContext = null;
+  if (ctx && ctx.targetSelectId === 'mProdCat') {
+    saveERP();
+    openProductModal(ctx.editSku || null);
+  } else {
+    closeModal();
+    renderApp(true);
+  }
 }
 
 function fmt(n) {
@@ -709,8 +973,7 @@ function renderApp(shouldSave = true) {
   const langSel = document.getElementById('globalLangSelect');
   if (langSel) {
     const activeLang = currentLang();
-    const langLabels = { en: 'English', ar: 'العربية', hi: 'हिन्दी', ur: 'اردو' };
-    langSel.innerHTML = Object.keys(LANG_PACK).map(l => `<option value="${l}" ${activeLang === l ? 'selected' : ''}>${langLabels[l] || l}</option>`).join('');
+    langSel.innerHTML = Object.keys(LANG_PACK).map(l => `<option value="${l}" ${activeLang === l ? 'selected' : ''}>${LANG_PACK[l].label || l}</option>`).join('');
   }
 
   // Branch selector
@@ -1237,6 +1500,23 @@ function renderAdd() {
       </div>
 
       <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <label class="field-label" for="addItemCat" style="margin:0;">${t('category')}</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="btn-ghost" style="padding:2px 6px;font-size:11px;color:var(--gold);" onclick="openAddCategoryModal('product', 'addItemCat')">${t('addCat')}</button>
+            <button type="button" class="btn-ghost text-red" style="padding:2px 6px;font-size:11px;" onclick="openManageCategoriesModal('product', 'addItemCat')" title="${t('delCat')}">${ico('trash', 12)}</button>
+          </div>
+        </div>
+        <select id="addItemCat" class="select" onchange="onCategorySelectChange(this, 'product', v => { uiState.addSelectedCat = v; })">
+          ${getProductCategories().map(c => {
+            const curC = editProd ? editProd.category : (uiState.addSelectedCat || getProductCategories()[0]);
+            return `<option value="${c}" ${curC===c?'selected':''}>${c}</option>`;
+          }).join('')}
+          <option value="__ADD_NEW__">${t('addCat')}</option>
+        </select>
+      </div>
+
+      <div>
         <button class="btn-ghost" style="padding:2px 0;color:var(--gold);font-size:12px;" onclick="uiState.addSizeEnabled=!uiState.addSizeEnabled; renderApp(false)">
           ${uiState.addSizeEnabled ? '− Hide Size / Variant' : '+ Add Size / Variant'}
         </button>
@@ -1277,13 +1557,15 @@ function renderAdd() {
 
       <div class="text-muted" style="font-size:11px;">Ignore taxes if already included in cost price.</div>
 
-      <button class="btn-primary w-full" onclick="saveAddTabProduct('${isEdit ? editProd.sku : ''}')">SAVE</button>
+      <button class="btn-primary w-full" onclick="saveAddTabProduct('${isEdit ? editProd.sku : ''}')">${t('save')}</button>
     </div>
   `;
 }
 
 function saveAddTabProduct(existingSku) {
   const name = (document.getElementById('addItemName').value || '').trim();
+  const catVal = (document.getElementById('addItemCat')?.value || '').trim();
+  const category = (catVal && catVal !== '__ADD_NEW__') ? catVal : getProductCategories()[0];
   const stockDate = (document.getElementById('addItemDate')?.value || '').trim();
   const cost = parseFloat(document.getElementById('addItemCost').value) || 0;
   const sell = parseFloat(document.getElementById('addItemSell').value) || 0;
@@ -1304,6 +1586,7 @@ function saveAddTabProduct(existingSku) {
   if (existingSku) {
     const p = erp.products.find(x => x.sku === existingSku);
     p.name = name;
+    p.category = category;
     p.stockDate = stockDate;
     p.purchasePrice = cost;
     p.sellingPrice = sell;
@@ -1324,7 +1607,7 @@ function saveAddTabProduct(existingSku) {
       barcode: String(Date.now()).slice(-12),
       name,
       brand: '247 Studio',
-      category: 'Watches',
+      category,
       description: desc || '24BuySeven item',
       image: pendingImg || window.FALLBACK_IMG,
       supplierId: erp.suppliers[0]?.id || 'SUP-01',
@@ -1475,10 +1758,16 @@ function renderSales() {
 
         <div class="grid-2">
           <div>
-            <label class="field-label" for="expCat">Category</label>
-            <select id="expCat" class="select">
-              <option>Stall / Table Rental</option><option>Packaging</option><option>Marketing &amp; Advertising</option>
-              <option>Delivery Charges</option><option>Transportation</option><option>Employee Payments</option><option>Storage</option>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <label class="field-label" for="expCat" style="margin:0;">${t('category')}</label>
+              <div style="display:flex;gap:4px;align-items:center;">
+                <button type="button" class="btn-ghost" style="padding:1px 5px;font-size:11px;color:var(--gold);" onclick="openAddCategoryModal('expense', 'expCat')">${t('addCat')}</button>
+                <button type="button" class="btn-ghost text-red" style="padding:1px 5px;font-size:11px;" onclick="openManageCategoriesModal('expense', 'expCat')" title="${t('delCat')}">${ico('trash', 12)}</button>
+              </div>
+            </div>
+            <select id="expCat" class="select" onchange="onCategorySelectChange(this, 'expense', v => { uiState.expSelectedCat = v; })">
+              ${getExpenseCategories().map(c => `<option value="${c}" ${uiState.expSelectedCat===c?'selected':''}>${c}</option>`).join('')}
+              <option value="__ADD_NEW__">${t('addCat')}</option>
             </select>
           </div>
           <div>
@@ -1664,10 +1953,17 @@ function renderStock() {
         <input id="stockSearch" class="input" placeholder="Search name, SKU, barcode, or date (YYYY-MM-DD)..." value="${uiState.prodSearch}" oninput="uiState.prodSearch=this.value; renderApp(false)" />
       </div>
       <div>
-        <label class="field-label" for="stockCat">Filter by Category</label>
-        <select id="stockCat" class="select" onchange="uiState.prodCat=this.value; renderApp(false)">
-          <option value="ALL">All Categories</option>
-          ${['Watches', 'Sunglasses & Optical', 'Perfumes', 'Jewelry', 'Accessories'].map(c => `<option ${uiState.prodCat===c?'selected':''}>${c}</option>`).join('')}
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <label class="field-label" for="stockCat" style="margin:0;">${t('category')}</label>
+          <div style="display:flex;gap:4px;align-items:center;">
+            <button type="button" class="btn-ghost" style="padding:1px 5px;font-size:11px;color:var(--gold);" onclick="openAddCategoryModal('product', 'stockCat')">${t('addCat')}</button>
+            <button type="button" class="btn-ghost text-red" style="padding:1px 5px;font-size:11px;" onclick="openManageCategoriesModal('product', 'stockCat')" title="${t('delCat')}">${ico('trash', 12)}</button>
+          </div>
+        </div>
+        <select id="stockCat" class="select" onchange="onCategorySelectChange(this, 'product', v => { uiState.prodCat=v; renderApp(false); })">
+          <option value="ALL">${t('allCats')}</option>
+          ${getProductCategories().map(c => `<option value="${c}" ${uiState.prodCat===c?'selected':''}>${c}</option>`).join('')}
+          <option value="__ADD_NEW__">${t('addCat')}</option>
         </select>
       </div>
     </div>
@@ -1688,26 +1984,28 @@ function renderStock() {
         const qty = getProductStock(p, brId);
         const cls = qty <= 0 ? 'border-l-red' : (qty <= p.minStock ? 'border-l-amber' : 'border-l-green');
         const qtyCol = qty <= 0 ? 'text-red' : (qty <= p.minStock ? 'text-amber' : 'text-green');
+        const itemDate = p.stockDate || (p.updatedAt || p.createdAt || '').slice(0, 10) || '—';
         return `
-          <div class="bx-item-card ${cls}">
-            <div style="display:flex;align-items:flex-start;gap:10px;min-width:0;flex:1;">
-              <img src="${sanitizeImgSrc(p.image)}" alt="${p.name}" class="thumb-sm" loading="lazy" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
-              <div style="min-width:0;flex:1;">
-                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                  <strong class="wrap-text" style="font-size:13px;">${p.name}</strong>
-                  ${getStockBadge(qty, p.minStock)}
-                </div>
-                <div class="text-muted"><span class="nowrap">${p.sku}</span> • <span class="nowrap">${p.category || 'Product'}</span></div>
-                <div class="text-muted tabular">${canProfit ? `<span class="nowrap">Cost ${fmt(p.purchasePrice)}</span> · ` : ''}<span class="nowrap">Sell <strong style="color:var(--text-primary)">${fmt(p.sellingPrice)}</strong></span></div>
-                <div class="stock-action-row">
-                  <button class="btn-outline" onclick="openProductModal('${p.sku}')">Edit</button>
-                  <button class="btn-outline" onclick="openProductDetail('${p.sku}')">Print</button>
-                  <button class="btn-outline btn-danger-outline stock-delete-btn" onclick="confirmDeleteProduct('${p.sku}')">Delete</button>
-                </div>
+          <div class="bx-item-card stock-item-card ${cls}">
+            <img src="${sanitizeImgSrc(p.image)}" alt="${p.name}" class="thumb-sm" loading="lazy" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
+            <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;">
+              <div class="stock-row-head">
+                <strong class="stock-row-title wrap-text">${p.name}</strong>
+                <span class="stock-row-date tabular">${itemDate}</span>
+                <span class="stock-row-qty font-display tabular ${qtyCol}">${qty}</span>
               </div>
-            </div>
-            <div style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-start;">
-              <div class="font-display tabular ${qtyCol}" style="font-size:18px;font-weight:700;line-height:1;">${qty}</div>
+              <div class="text-muted" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="nowrap">${p.sku}</span>
+                <span>•</span>
+                <span class="nowrap">${p.category || 'Product'}</span>
+                ${getStockBadge(qty, p.minStock)}
+              </div>
+              <div class="text-muted tabular">${canProfit ? `<span class="nowrap">Cost ${fmt(p.purchasePrice)}</span> · ` : ''}<span class="nowrap">Sell <strong style="color:var(--text-primary)">${fmt(p.sellingPrice)}</strong></span></div>
+              <div class="stock-action-row">
+                <button class="btn-outline" onclick="openProductModal('${p.sku}')">${t('edit')}</button>
+                <button class="btn-outline" onclick="openProductDetail('${p.sku}')">${t('print')}</button>
+                <button class="btn-outline btn-danger-outline stock-delete-btn" onclick="confirmDeleteProduct('${p.sku}')">${t('del')}</button>
+              </div>
             </div>
           </div>
         `;
@@ -2101,12 +2399,14 @@ function onModalBranchStockChange(sku) {
   qtyEl.value = p && p.branchStock ? Number(p.branchStock[brId] || 0) : 0;
 }
 
-function openProductModal(sku) {
+function openProductModal(sku, preselectCat = '') {
   const p = sku ? erp.products.find(x => x.sku === sku) : null;
   pendingImg = p ? (p.image || '') : '';
   const branches = erp.branches || [];
   const defaultBr = (erp.selectedBranchId && erp.selectedBranchId !== 'ALL') ? erp.selectedBranchId : (branches[0]?.id || 'BR-01');
   const curBrQty = p && p.branchStock ? Number(p.branchStock[defaultBr] || 0) : 0;
+  const prodCats = getProductCategories();
+  const activeCat = preselectCat || (p && p.category) || prodCats[0];
 
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -2126,7 +2426,19 @@ function openProductModal(sku) {
     <div><label class="field-label">Product Name</label><input id="mProdName" class="input" value="${p?p.name:''}" /></div>
     <div class="grid-2">
       <div><label class="field-label">Barcode</label><input id="mProdBarcode" class="input" value="${p?(p.barcode||''):''}" /></div>
-      <div><label class="field-label">Category</label><select id="mProdCat" class="select">${['Watches', 'Sunglasses & Optical', 'Perfumes', 'Jewelry', 'Accessories'].map(c => `<option ${p&&p.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <label class="field-label" for="mProdCat" style="margin:0;">${t('category')}</label>
+          <div style="display:flex;gap:4px;align-items:center;">
+            <button type="button" class="btn-ghost" style="padding:1px 4px;font-size:10.5px;color:var(--gold);" onclick="openAddCategoryModal('product', 'mProdCat', '${p?p.sku:''}')">+ Add</button>
+            <button type="button" class="btn-ghost text-red" style="padding:1px 4px;font-size:10.5px;" onclick="openManageCategoriesModal('product', 'mProdCat', '${p?p.sku:''}')" title="${t('delCat')}">${ico('trash', 12)}</button>
+          </div>
+        </div>
+        <select id="mProdCat" class="select" onchange="if(this.value==='__ADD_NEW__'){openAddCategoryModal('product','mProdCat','${p?p.sku:''}');}">
+          ${prodCats.map(c => `<option value="${c}" ${activeCat===c?'selected':''}>${c}</option>`).join('')}
+          <option value="__ADD_NEW__">${t('addCat')}</option>
+        </select>
+      </div>
       <div><label class="field-label">Cost Price (${erp.settings.currency})</label><input id="mProdCost" class="input tabular" type="number" value="${p?p.purchasePrice:''}" /></div>
       <div><label class="field-label">Selling Price (${erp.settings.currency})</label><input id="mProdSell" class="input tabular" type="number" value="${p?p.sellingPrice:''}" /></div>
     </div>

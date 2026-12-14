@@ -1823,7 +1823,8 @@ function openProfileModal() {
   }
 
   const shopKey = window._activeAccountKey || 'main';
-  const shareUrl = `${location.origin}/?shop=${encodeURIComponent(shopKey)}`;
+  const defaultSlug = (erp.settings.shopSlug || erp.settings.businessName || shopKey).toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'shop';
+  const shareUrl = `${location.origin}/user/${encodeURIComponent(defaultSlug)}`;
 
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -1849,12 +1850,18 @@ function openProfileModal() {
       <label class="field-label">Sign-up Email</label>
       <input class="input" value="${displayEmail}" readonly />
     </div>
-    <div>
-      <label class="field-label">Shareable Shop Link</label>
+    <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:6px;">
+      <label class="field-label" for="profShopSlug">Shareable Shop Link (Editable Username)</label>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <span class="text-muted" style="font-size:11px;white-space:nowrap;">/user/</span>
+        <input id="profShopSlug" class="input" value="${defaultSlug}" placeholder="username" oninput="previewShopSlug()" />
+        <button type="button" class="btn-outline" style="white-space:nowrap;" onclick="saveShopSlug()">Save URL</button>
+      </div>
       <div style="display:flex;gap:6px;">
         <input id="profShopLink" class="input" value="${shareUrl}" readonly style="font-size:11px;" />
         <button type="button" class="btn-outline" style="white-space:nowrap;" onclick="copyShopLink()">Copy Link</button>
       </div>
+      <div id="profSlugStatus" class="text-muted" style="font-size:11px;"></div>
     </div>
     <button class="btn-primary w-full" onclick="saveProfileModal()">Save Profile</button>
     <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
@@ -2616,6 +2623,48 @@ function copyShopLink() {
     document.execCommand('copy');
     showToast('Shop link copied!');
   }
+}
+
+function previewShopSlug() {
+  const inp = document.getElementById('profShopSlug');
+  const link = document.getElementById('profShopLink');
+  if (!inp || !link) return;
+  const clean = inp.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  link.value = `${location.origin}/user/${encodeURIComponent(clean || 'username')}`;
+}
+
+async function saveShopSlug() {
+  const inp = document.getElementById('profShopSlug');
+  const statusEl = document.getElementById('profSlugStatus');
+  if (!inp) return;
+  const raw = inp.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  inp.value = raw;
+  previewShopSlug();
+  const key = window._activeAccountKey || 'main';
+  let res = { ok: false, error: 'Username must be 3–32 characters.' };
+  if (window.claimShopUsername) {
+    res = await window.claimShopUsername(raw, key);
+  } else if (raw.length >= 3 && raw.length <= 32) {
+    let slugs = {};
+    try { slugs = JSON.parse(localStorage.getItem('24buyseven_shop_slugs') || '{}'); } catch (e) {}
+    if (slugs[raw] && slugs[raw] !== key) {
+      res = { ok: false, error: `Username "${raw}" is already taken.` };
+    } else {
+      Object.keys(slugs).forEach(k => { if (slugs[k] === key) delete slugs[k]; });
+      slugs[raw] = key;
+      localStorage.setItem('24buyseven_shop_slugs', JSON.stringify(slugs));
+      res = { ok: true, slug: raw };
+    }
+  }
+  if (!res.ok) {
+    if (statusEl) { statusEl.className = 'text-red'; statusEl.textContent = res.error; }
+    showToast(res.error);
+    return;
+  }
+  erp.settings.shopSlug = res.slug;
+  saveERP();
+  if (statusEl) { statusEl.className = 'text-green'; statusEl.textContent = `Saved: /user/${res.slug}`; }
+  showToast('Shop URL updated!');
 }
 
 document.addEventListener('click', (e) => {

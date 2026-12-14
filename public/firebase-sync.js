@@ -444,6 +444,43 @@ async function initFirebase() {
       return Object.values(merged).sort((a, b) => String(b.subscribedAt || '').localeCompare(String(a.subscribedAt || '')));
     };
 
+    window.claimShopUsername = async (rawSlug, accountKey) => {
+      const slug = String(rawSlug || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      if (!slug || slug.length < 3 || slug.length > 32) {
+        return { ok: false, error: 'Username must be 3–32 characters (letters, numbers, - or _).' };
+      }
+      const key = (accountKey || 'main').trim() || 'main';
+      let localSlugs = {};
+      try { localSlugs = JSON.parse(localStorage.getItem('24buyseven_shop_slugs') || '{}'); } catch (e) {}
+
+      if (localSlugs[slug] && localSlugs[slug] !== key) {
+        return { ok: false, error: `Username "${slug}" is already taken.` };
+      }
+
+      if (_db && _docFn && _getDocFn && _setDocFn) {
+        try {
+          const ref = _docFn(_db, 'shops', '_shop_slugs');
+          const snap = await _getDocFn(ref);
+          const remoteSlugs = (snap.exists() && snap.data().slugs) ? snap.data().slugs : {};
+          const merged = { ...localSlugs, ...remoteSlugs };
+          if (merged[slug] && merged[slug] !== key) {
+            return { ok: false, error: `Username "${slug}" is already taken.` };
+          }
+          // Remove any previous slug owned by this accountKey
+          Object.keys(merged).forEach(k => { if (merged[k] === key) delete merged[k]; });
+          merged[slug] = key;
+          await _setDocFn(ref, { slugs: merged, updatedAt: new Date().toISOString() });
+          try { localStorage.setItem('24buyseven_shop_slugs', JSON.stringify(merged)); } catch (e) {}
+          return { ok: true, slug };
+        } catch (e) {}
+      }
+
+      Object.keys(localSlugs).forEach(k => { if (localSlugs[k] === key) delete localSlugs[k]; });
+      localSlugs[slug] = key;
+      try { localStorage.setItem('24buyseven_shop_slugs', JSON.stringify(localSlugs)); } catch (e) {}
+      return { ok: true, slug };
+    };
+
     // Backfill existing users to Firestore registry in background
     window.fetchRegisteredUsers().catch(() => {});
 

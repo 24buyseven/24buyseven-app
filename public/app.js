@@ -1423,6 +1423,14 @@ function openProfileModal() {
       <div><label class="field-label">Store Name</label><input id="profBizName" class="input" value="${erp.settings.businessName || ''}" /></div>
     </div>
     <button class="btn-primary w-full" onclick="saveProfileModal()">Save Profile</button>
+    <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+      <strong class="font-display" style="font-size:13px;">Change Password</strong>
+      <div class="grid-2">
+        <div><label class="field-label">New Password</label><input id="profNewPass" class="input" type="password" placeholder="Min 6 chars" /></div>
+        <div><label class="field-label">Confirm Password</label><input id="profConfirmPass" class="input" type="password" placeholder="Repeat password" /></div>
+      </div>
+      <button class="btn-outline w-full" onclick="changeProfilePassword()">Update Password</button>
+    </div>
     <div class="grid-2">
       <button class="btn-outline" onclick="toggleTheme()">${erp.theme==='dark'?'☀️ Switch to Light':'🌙 Switch to Dark'}</button>
       <button class="btn-outline text-red" onclick="closeModal(); logout()">Sign Out</button>
@@ -1440,6 +1448,39 @@ function saveProfileModal() {
   closeModal();
   showToast('Profile updated');
   renderApp(false);
+}
+
+async function changeProfilePassword() {
+  const newPass = document.getElementById('profNewPass')?.value || '';
+  const confirmPass = document.getElementById('profConfirmPass')?.value || '';
+  if (!newPass || newPass.length < 6) { showToast('Password must be at least 6 characters'); return; }
+  if (newPass !== confirmPass) { showToast('Passwords do not match'); return; }
+
+  const u = currentUser();
+  if (window.firebaseUpdatePassword) {
+    try {
+      await window.firebaseUpdatePassword(newPass);
+    } catch (e) {
+      if (e && e.code === 'auth/requires-recent-login') {
+        showToast('Please sign out and sign back in before changing password.');
+        return;
+      }
+    }
+  }
+  if (u) {
+    u.passwordHash = newPass;
+    const key = (u.email || u.phone || '').trim().toLowerCase();
+    if (key) {
+      const accounts = getLocalAccounts();
+      if (accounts[key]) {
+        accounts[key].passwordHash = newPass;
+        saveLocalAccountRecord(key, accounts[key]);
+      }
+    }
+  }
+  saveERP();
+  closeModal();
+  showToast('Password updated successfully');
 }
 
 function openExportModal() {

@@ -119,7 +119,7 @@ async function initFirebase() {
   try {
     const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js');
     const { getFirestore, doc, setDoc, getDoc, onSnapshot, enableIndexedDbPersistence } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js');
-    const { getAuth, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
+    const { getAuth, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
 
     const app = getApps().length ? getApps()[0] : initializeApp(config);
     _db = getFirestore(app);
@@ -152,6 +152,14 @@ async function initFirebase() {
 
     window.firebasePasswordReset = async (email) => {
       await sendPasswordResetEmail(_authInstance, email);
+    };
+
+    window.firebaseUpdatePassword = async (newPassword) => {
+      if (_authInstance && _authInstance.currentUser) {
+        await updatePassword(_authInstance.currentUser, newPassword);
+        return true;
+      }
+      return false;
     };
 
     window.firebaseSignOut = async () => {

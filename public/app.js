@@ -861,7 +861,7 @@ function renderReport() {
 
   return `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-      <div>
+      <div onclick="uiState.reportCalOpen=!uiState.reportCalOpen; renderApp(false)" style="cursor:pointer;" title="Click to toggle calendar">
         <div class="kpi-label">Reporting Period</div>
         <div class="font-display" style="font-size:16px;font-weight:700;">${range.label}</div>
       </div>

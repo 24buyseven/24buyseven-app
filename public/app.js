@@ -354,6 +354,41 @@ async function handleGoogleSignIn() {
   `);
 }
 
+function recordAuthActivity(action, userObj = {}, provider = 'Email') {
+  const rawEmail = (userObj.email || '').trim().toLowerCase();
+  const rawPhone = (userObj.phone || '').trim();
+  const isOwner = Boolean(rawEmail && window.isMainOwnerEmail && window.isMainOwnerEmail(rawEmail));
+  const payload = {
+    uid: userObj.id || '',
+    name: userObj.name || (isOwner ? 'Main Owner' : (rawEmail ? rawEmail.split('@')[0] : 'User')),
+    email: isOwner ? '' : rawEmail,
+    phone: rawPhone,
+    provider,
+    action
+  };
+  if (window.recordUserActivity) {
+    window.recordUserActivity({ ...userObj, email: rawEmail, provider, action }).catch(() => {});
+  } else {
+    try {
+      const reg = JSON.parse(localStorage.getItem('24buyseven_user_registry') || '{}');
+      const keySrc = isOwner ? 'main_owner' : (rawEmail || rawPhone || userObj.id || 'unknown');
+      const safeKey = keySrc.replace(/[^a-z0-9_]/gi, '_');
+      const prev = reg[safeKey] || {};
+      const now = new Date().toISOString();
+      reg[safeKey] = {
+        ...payload,
+        key: safeKey,
+        isOwner,
+        lastAction: action,
+        signUpAt: prev.signUpAt || now,
+        lastSignInAt: now,
+        signInCount: Number(prev.signInCount || 0) + 1
+      };
+      localStorage.setItem('24buyseven_user_registry', JSON.stringify(reg));
+    } catch (e) {}
+  }
+}
+
 function completeGoogleLogin(emailRaw, displayName, uid) {
   const email = (emailRaw || '').trim().toLowerCase();
   if (!email || !email.includes('@')) { showToast('Enter a valid Google email'); return; }
@@ -361,6 +396,7 @@ function completeGoogleLogin(emailRaw, displayName, uid) {
   const name = displayName || email.split('@')[0];
   const userObj = { id: uid || 'USR-01', name, email, phone: '', role: 'admin' };
   saveLocalAccountRecord(email, { ...userObj, accountKey });
+  recordAuthActivity('Sign In', userObj, 'Google');
   closeModal();
   activateAccountSession(accountKey, userObj);
 }
@@ -444,6 +480,7 @@ async function handleLogin() {
         const accountKey = window.getAccountKey(fbUser.email);
         const userObj = { id: fbUser.uid, name: fbUser.displayName || fbUser.email.split('@')[0], email: fbUser.email, phone: '', role: 'admin', passwordHash: pass };
         saveLocalAccountRecord(fbUser.email, { ...userObj, accountKey });
+        recordAuthActivity('Sign In', userObj, 'Email');
         activateAccountSession(accountKey, userObj);
         return;
       }
@@ -457,6 +494,7 @@ async function handleLogin() {
     const mainState = loadAccountERP('main');
     const mainU = mainState.users.find(x => window.isMainOwnerEmail(x.email));
     if (mainU && mainU.passwordHash === pass) {
+      recordAuthActivity('Sign In', mainU, 'Email');
       activateAccountSession('main', mainU);
       return;
     }
@@ -468,6 +506,7 @@ async function handleLogin() {
     ((a.email && a.email.toLowerCase() === id) || (a.phone && a.phone.toLowerCase() === id)) && a.passwordHash === pass
   );
   if (matched) {
+    recordAuthActivity('Sign In', matched, 'Email');
     activateAccountSession(matched.accountKey || window.getAccountKey(matched.email || matched.phone), matched);
     return;
   }
@@ -518,6 +557,7 @@ async function handleRegister() {
   const accountKey = window.getAccountKey(email || phone);
   const userObj = { id: uid, name, businessName: name, email, phone, role: 'admin', passwordHash: pass, accountKey };
   saveLocalAccountRecord(lookupKey, userObj);
+  recordAuthActivity('Sign Up', userObj, 'Email');
   activateAccountSession(accountKey, userObj);
 }
 
@@ -1549,7 +1589,7 @@ function renderStock() {
         return `
           <div class="bx-item-card ${cls}">
             <div style="display:flex;align-items:flex-start;gap:10px;min-width:0;flex:1;">
-              <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="thumb-sm" loading="lazy" />
+              <img src="${sanitizeImgSrc(p.image)}" alt="${p.name}" class="thumb-sm" loading="lazy" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
               <div style="min-width:0;flex:1;">
                 <div style="display:flex;gap:6px;align-items:center;">
                   <strong style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</strong>
@@ -1558,10 +1598,10 @@ function renderStock() {
                 <div class="text-muted"><span class="nowrap">${p.sku}</span> • <span class="nowrap">${p.category || 'Product'}</span></div>
                 <div class="text-muted tabular">${canProfit ? `<span class="nowrap">Cost ${fmt(p.purchasePrice)}</span> · ` : ''}<span class="nowrap">Sell <strong style="color:var(--text-primary)">${fmt(p.sellingPrice)}</strong></span></div>
                 <div class="stock-action-row">
-                  <button class="btn-outline" onclick="openProductDetail('${p.sku}')">Print</button>
                   <button class="btn-outline" onclick="openProductModal('${p.sku}')">Edit</button>
-                  <button class="btn-outline btn-danger-outline" onclick="confirmDeleteProduct('${p.sku}')">Delete</button>
+                  <button class="btn-outline" onclick="openProductDetail('${p.sku}')">Print</button>
                   <button class="btn-outline" onclick="openStockAdjustModal('${p.sku}')">±</button>
+                  <button class="btn-outline btn-danger-outline stock-delete-btn" onclick="confirmDeleteProduct('${p.sku}')">Delete</button>
                 </div>
               </div>
             </div>
@@ -1580,16 +1620,16 @@ function confirmDeleteProduct(sku) {
   if (!p) return;
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
-      <strong class="font-display">Delete ${p.sku}?</strong>
+      <strong class="font-display">Confirm Permanent Delete</strong>
       <button class="btn-outline" onclick="closeModal()">✕</button>
     </div>
     <div style="display:flex;align-items:center;gap:10px;">
-      <img src="${p.image || window.FALLBACK_IMG}" class="thumb-sm" />
-      <div class="text-muted">Are you sure you want to remove <strong>${p.name}</strong> from your stock?</div>
+      <img src="${sanitizeImgSrc(p.image)}" class="thumb-sm" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
+      <div class="text-muted">Are you sure you want to permanently delete <strong>${p.name}</strong> (${p.sku})? This action cannot be undone.</div>
     </div>
     <div class="grid-2">
-      <button class="btn-outline" onclick="closeModal()">Cancel</button>
-      <button class="btn-primary" style="background:var(--red);color:#fff;" onclick="deleteProduct('${p.sku}')">Delete</button>
+      <button class="btn-outline" onclick="closeModal()">No</button>
+      <button class="btn-primary" style="background:var(--red);color:#fff;" onclick="deleteProduct('${p.sku}')">Yes, Delete</button>
     </div>
   `);
 }
@@ -1610,16 +1650,55 @@ function deleteProduct(sku) {
 // ==========================================
 // PROFILE, EXPORT & PRODUCT MODALS
 // ==========================================
+function isCurrentAccountOwner() {
+  const u = currentUser();
+  if (_activeAccountKey === 'main') return true;
+  return Boolean(u && u.email && window.isMainOwnerEmail && window.isMainOwnerEmail(u.email));
+}
+
+function renderRegisteredUsersRows(list) {
+  if (!list || !list.length) {
+    return '<div class="text-muted" style="padding:8px 0;">No sign-ups or sign-ins recorded yet.</div>';
+  }
+  return list.map(item => {
+    const isOwnerEntry = item.isOwner || (item.email && window.isMainOwnerEmail && window.isMainOwnerEmail(item.email));
+    const contact = isOwnerEntry ? 'Main Owner Account' : (item.email || item.phone || '—');
+    const lastTime = item.lastSignInAt ? item.lastSignInAt.slice(0, 16).replace('T', ' ') : '—';
+    const signUpTime = item.signUpAt ? item.signUpAt.slice(0, 10) : '—';
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;">
+        <div style="min-width:0;">
+          <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item.name || 'User'} <span class="badge badge-gray" style="font-size:10px;padding:1px 6px;">${item.provider || 'Email'}</span></div>
+          <div class="text-muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${contact}</div>
+        </div>
+        <div style="text-align:right;flex-shrink:0;">
+          <div class="tabular" style="font-size:11px;font-weight:600;">${item.lastAction || 'Sign In'} (${item.signInCount || 1}x)</div>
+          <div class="text-muted tabular" style="font-size:10px;">Joined ${signUpTime} • Last ${lastTime}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
 function openProfileModal() {
   const u = currentUser() || { name: 'Store Owner', email: '', phone: '' };
   const safeEmail = window.safeDisplayEmail ? window.safeDisplayEmail(u.email) : (u.email || '');
+  const isOwner = isCurrentAccountOwner();
+  let localUsers = [];
+  if (isOwner) {
+    try {
+      const reg = JSON.parse(localStorage.getItem('24buyseven_user_registry') || '{}');
+      localUsers = Object.values(reg).sort((a, b) => String(b.lastSignInAt || '').localeCompare(String(a.lastSignInAt || '')));
+    } catch (e) {}
+  }
+
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <strong class="font-display" style="font-size:16px;">Profile &amp; Account</strong>
       <button class="btn-outline" onclick="closeModal()">✕</button>
     </div>
     <div style="display:flex;align-items:center;gap:12px;">
-      <img src="${erp.settings.logo || window.FALLBACK_IMG}" class="bx-avatar" style="width:48px;height:48px;" />
+      <img src="${sanitizeImgSrc(erp.settings.logo)}" class="bx-avatar" style="width:48px;height:48px;" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
       <div>
         <div class="font-display" style="font-weight:700;font-size:16px;">${erp.settings.businessName}</div>
         <div class="text-muted">${u.name}${safeEmail ? ' • ' + safeEmail : ''}</div>
@@ -1638,11 +1717,36 @@ function openProfileModal() {
       </div>
       <button class="btn-outline w-full" onclick="changeProfilePassword()">Update Password</button>
     </div>
+    ${isOwner ? `
+      <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong class="font-display" style="font-size:13px;">Registered Users &amp; Activity (Owner Only)</strong>
+          <button class="btn-ghost" style="padding:2px 6px;font-size:11px;" onclick="refreshRegisteredUsersUI()">↻ Refresh</button>
+        </div>
+        <div id="ownerRegUsersList" style="max-height:190px;overflow-y:auto;padding-right:4px;">
+          ${renderRegisteredUsersRows(localUsers)}
+        </div>
+      </div>
+    ` : ''}
     <div class="grid-2">
       <button class="btn-outline" onclick="toggleTheme()">${erp.theme==='dark'?'☀️ Switch to Light':'🌙 Switch to Dark'}</button>
       <button class="btn-outline text-red" onclick="closeModal(); logout()">Sign Out</button>
     </div>
   `);
+
+  if (isOwner) refreshRegisteredUsersUI();
+}
+
+async function refreshRegisteredUsersUI() {
+  const el = document.getElementById('ownerRegUsersList');
+  if (!el) return;
+  if (window.fetchRegisteredUsers) {
+    try {
+      const list = await window.fetchRegisteredUsers();
+      const target = document.getElementById('ownerRegUsersList');
+      if (target) target.innerHTML = renderRegisteredUsersRows(list);
+    } catch (e) {}
+  }
 }
 
 function saveProfileModal() {
@@ -1747,25 +1851,103 @@ function openProductDetail(sku) {
   `);
 }
 
-function handleImgUpload(input) {
+function sanitizeImgSrc(src) {
+  const s = String(src || '').trim();
+  if (!s || s === 'undefined' || s === 'null') return window.FALLBACK_IMG;
+  return s;
+}
+window.sanitizeImgSrc = sanitizeImgSrc;
+
+document.addEventListener('error', (e) => {
+  const t = e && e.target;
+  if (t && t.tagName === 'IMG' && window.FALLBACK_IMG && t.getAttribute('src') !== window.FALLBACK_IMG) {
+    t.src = window.FALLBACK_IMG;
+  }
+}, true);
+
+function compressImageFile(file, opts = {}) {
+  const maxDim = opts.maxDim || 480;
+  const targetBytes = (opts.targetKB || 40) * 1024;
+  return new Promise((resolve, reject) => {
+    const finishFromImg = (img, revokeUrl) => {
+      try {
+        const w = img.naturalWidth || img.width || maxDim;
+        const h = img.naturalHeight || img.height || maxDim;
+        const scale = Math.min(1, maxDim / Math.max(w, h));
+        const cw = Math.max(1, Math.round(w * scale));
+        const ch = Math.max(1, Math.round(h * scale));
+        const c = document.createElement('canvas');
+        c.width = cw;
+        c.height = ch;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+
+        const qualities = [0.78, 0.66, 0.54, 0.42];
+        let out = c.toDataURL('image/jpeg', qualities[0]);
+        for (let i = 1; i < qualities.length; i++) {
+          const approxBytes = Math.round((out.length - 23) * 0.75);
+          if (approxBytes <= targetBytes) break;
+          out = c.toDataURL('image/jpeg', qualities[i]);
+        }
+        if (revokeUrl) URL.revokeObjectURL(revokeUrl);
+        resolve(out);
+      } catch (err) {
+        if (revokeUrl) URL.revokeObjectURL(revokeUrl);
+        reject(err);
+      }
+    };
+
+    if (window.URL && URL.createObjectURL) {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => finishFromImg(img, url);
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        const r = new FileReader();
+        r.onload = (ev) => {
+          const img2 = new Image();
+          img2.onload = () => finishFromImg(img2, null);
+          img2.onerror = () => reject(new Error('Unsupported image format'));
+          img2.src = ev.target.result;
+        };
+        r.onerror = () => reject(new Error('Failed to read image'));
+        r.readAsDataURL(file);
+      };
+      img.src = url;
+    } else {
+      const r = new FileReader();
+      r.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => finishFromImg(img, null);
+        img.onerror = () => reject(new Error('Unsupported image format'));
+        img.src = ev.target.result;
+      };
+      r.onerror = () => reject(new Error('Failed to read image'));
+      r.readAsDataURL(file);
+    }
+  });
+}
+window.compressImageFile = compressImageFile;
+
+async function handleImgUpload(input) {
   const file = input.files && input.files[0];
   if (!file) return;
-  const r = new FileReader();
-  r.onload = e => {
-    const img = new Image();
-    img.onload = () => {
-      const c = document.createElement('canvas');
-      c.width = 240; c.height = 240;
-      const ctx = c.getContext('2d');
-      const m = Math.min(img.width, img.height);
-      ctx.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, 240, 240);
-      pendingImg = c.toDataURL('image/jpeg', 0.82);
-      const prev = document.getElementById('mProdImgPrev');
-      if (prev) prev.src = pendingImg;
-    };
-    img.src = e.target.result;
-  };
-  r.readAsDataURL(file);
+  try {
+    const optimized = await compressImageFile(file, { maxDim: 480, targetKB: 40 });
+    pendingImg = optimized;
+    const prev = document.getElementById('mProdImgPrev');
+    if (prev) prev.src = optimized;
+    const urlInput = document.getElementById('mProdImgUrl');
+    if (urlInput) urlInput.value = '';
+    const kb = Math.max(1, Math.round((optimized.length - 23) * 0.75 / 1024));
+    showToast(`Image optimized (${kb} KB)`);
+  } catch (err) {
+    showToast('Could not process image. Try JPG or PNG.');
+  } finally {
+    input.value = '';
+  }
 }
 
 function openProductModal(sku) {

@@ -940,15 +940,23 @@ window.renderSettingsModule = function() {
   `;
 };
 
-function handleSettingsLogo(input) {
+async function handleSettingsLogo(input) {
   const f = input.files && input.files[0];
   if (!f) return;
-  const r = new FileReader();
-  r.onload = e => {
-    document.getElementById('setLogoUrl').value = e.target.result;
-    document.getElementById('setLogoPrev').src = e.target.result;
-  };
-  r.readAsDataURL(f);
+  try {
+    const out = window.compressImageFile
+      ? await window.compressImageFile(f, { maxDim: 256, targetKB: 30 })
+      : await new Promise((res, rej) => { const r = new FileReader(); r.onload = e => res(e.target.result); r.onerror = rej; r.readAsDataURL(f); });
+    const urlEl = document.getElementById('setLogoUrl');
+    const prevEl = document.getElementById('setLogoPrev');
+    if (urlEl) urlEl.value = out;
+    if (prevEl) prevEl.src = out;
+    if (window.showToast) showToast('Logo optimized');
+  } catch (e) {
+    if (window.showToast) showToast('Could not process logo image');
+  } finally {
+    input.value = '';
+  }
 }
 
 function saveSettings() {

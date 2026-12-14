@@ -235,6 +235,65 @@ async function initFirebase() {
       }
       return false;
     };
+
+    window.recordUserActivity = async (info = {}) => {
+      const rawEmail = (info.email || '').trim().toLowerCase();
+      const rawPhone = (info.phone || '').trim();
+      const isOwner = Boolean(rawEmail && window.isMainOwnerEmail && window.isMainOwnerEmail(rawEmail));
+      const keySrc = isOwner ? 'main_owner' : (rawEmail || rawPhone || info.uid || 'unknown');
+      const safeKey = keySrc.replace(/[^a-z0-9_]/gi, '_');
+      const now = new Date().toISOString();
+
+      let localReg = {};
+      try { localReg = JSON.parse(localStorage.getItem('24buyseven_user_registry') || '{}'); } catch (e) {}
+      const prev = localReg[safeKey] || {};
+      const entry = {
+        key: safeKey,
+        uid: info.uid || prev.uid || '',
+        name: info.name || prev.name || (isOwner ? 'Main Owner' : (rawEmail ? rawEmail.split('@')[0] : 'User')),
+        email: isOwner ? '' : (rawEmail || prev.email || ''),
+        phone: rawPhone || prev.phone || '',
+        provider: info.provider || prev.provider || 'Email',
+        isOwner,
+        lastAction: info.action || 'Sign In',
+        signUpAt: prev.signUpAt || now,
+        lastSignInAt: now,
+        signInCount: (Number(prev.signInCount || 0) + 1)
+      };
+      localReg[safeKey] = entry;
+      try { localStorage.setItem('24buyseven_user_registry', JSON.stringify(localReg)); } catch (e) {}
+
+      if (_db && _docFn && _setDocFn && _getDocFn) {
+        try {
+          const regRef = _docFn(_db, 'shops', '_user_registry');
+          const snap = await _getDocFn(regRef);
+          const remoteUsers = (snap.exists() && snap.data().users) ? snap.data().users : {};
+          const rPrev = remoteUsers[safeKey] || {};
+          const merged = {
+            ...entry,
+            signUpAt: rPrev.signUpAt || entry.signUpAt,
+            signInCount: Math.max(entry.signInCount, Number(rPrev.signInCount || 0) + 1)
+          };
+          await _setDocFn(regRef, { users: { [safeKey]: merged }, updatedAt: now }, { merge: true });
+        } catch (e) {}
+      }
+    };
+
+    window.fetchRegisteredUsers = async () => {
+      let merged = {};
+      try { merged = JSON.parse(localStorage.getItem('24buyseven_user_registry') || '{}'); } catch (e) {}
+      if (_db && _docFn && _getDocFn) {
+        try {
+          const snap = await _getDocFn(_docFn(_db, 'shops', '_user_registry'));
+          if (snap.exists() && snap.data().users) {
+            merged = { ...merged, ...snap.data().users };
+            try { localStorage.setItem('24buyseven_user_registry', JSON.stringify(merged)); } catch (e) {}
+          }
+        } catch (e) {}
+      }
+      return Object.values(merged).sort((a, b) => String(b.lastSignInAt || '').localeCompare(String(a.lastSignInAt || '')));
+    };
+
     if (_resolveFirebaseReady) _resolveFirebaseReady(true);
   } catch (e) {
     window._fbSyncState.hasCloud = false;

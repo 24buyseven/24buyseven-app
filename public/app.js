@@ -1,17 +1,47 @@
 // 24BuySeven — BusinessX-Matched Core Flow + Advance ERP Mega-Menu
 
-function loadERP() {
+const ACTIVE_ACCOUNT_KEY = '24buyseven_active_account';
+const LOCAL_ACCOUNTS_KEY = '24buyseven_local_accounts';
+
+function getLocalAccounts() {
   try {
-    const raw = localStorage.getItem(window.ERP_STORAGE_KEY);
+    return JSON.parse(localStorage.getItem(LOCAL_ACCOUNTS_KEY) || '{}') || {};
+  } catch (e) { return {}; }
+}
+function saveLocalAccountRecord(email, record) {
+  try {
+    const all = getLocalAccounts();
+    all[String(email || '').trim().toLowerCase()] = record;
+    localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(all));
+  } catch (e) {}
+}
+
+window._activeAccountKey = localStorage.getItem(ACTIVE_ACCOUNT_KEY) || '';
+
+function storageKeyForAccount(accountKey) {
+  return window.ERP_STORAGE_KEY + '_' + (accountKey || 'main');
+}
+
+function loadAccountERP(accountKey, userObj = null) {
+  const key = accountKey || 'main';
+  try {
+    const raw = localStorage.getItem(storageKeyForAccount(key));
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { ...window.createDefaultERPState(), ...parsed };
+      const base = key === 'main' ? window.createDefaultERPState() : window.createAccountERPState(userObj || {});
+      return { ...base, ...parsed, accountKey: key };
     }
   } catch (e) {}
-  return window.createDefaultERPState();
+  return key === 'main' ? window.createDefaultERPState() : window.createAccountERPState(userObj || {});
+}
+
+function loadERP() {
+  if (!window._activeAccountKey) return window.createAccountERPState({ id: null, name: 'Guest', email: '' });
+  return loadAccountERP(window._activeAccountKey);
 }
 
 let erp = loadERP();
+if (!window._activeAccountKey) erp.currentUserId = null;
 let authTab = 'login';
 let pendingImg = '';
 let addCart = [{ sku: 'SKU-001', qty: 1 }];
@@ -31,13 +61,15 @@ let uiState = {
   salesSearch: '',
   salesFilter: 'ALL',   // ALL | Paid | Unpaid | Online | Offline
   custType: 'ALL',
-  advanceOpen: false
+  advanceOpen: false,
+  openPickerId: ''
 };
 
 let _isApplyingRemote = false;
 
 function saveERP() {
-  try { localStorage.setItem(window.ERP_STORAGE_KEY, JSON.stringify(erp)); } catch (e) {}
+  if (!window._activeAccountKey) return;
+  try { localStorage.setItem(storageKeyForAccount(window._activeAccountKey), JSON.stringify(erp)); } catch (e) {}
   if (_isApplyingRemote) return;
   const u = currentUser();
   const canPush = u && ['admin', 'branch_manager', 'inventory_manager', 'cashier'].includes(u.role);
@@ -46,8 +78,9 @@ function saveERP() {
   }
 }
 
-window.applyRemoteState = function(remote) {
+window.applyRemoteState = function(remote, key) {
   if (!remote) return;
+  if (key && window._activeAccountKey && key !== window._activeAccountKey) return;
   _isApplyingRemote = true;
   try {
     const keys = [
@@ -58,8 +91,16 @@ window.applyRemoteState = function(remote) {
     keys.forEach(k => { if (Array.isArray(remote[k])) erp[k] = remote[k]; });
     if (remote.settings && typeof remote.settings === 'object') {
       erp.settings = { ...erp.settings, ...remote.settings };
+      if (window.isMainOwnerEmail && window.isMainOwnerEmail(erp.settings.adminEmail)) {
+        erp.settings.adminEmail = '';
+      }
     }
-    try { localStorage.setItem(window.ERP_STORAGE_KEY, JSON.stringify(erp)); } catch (e) {}
+    if (Array.isArray(erp.investors)) {
+      erp.investors.forEach(inv => {
+        if (window.isMainOwnerEmail && window.isMainOwnerEmail(inv.email)) inv.email = '';
+      });
+    }
+    try { localStorage.setItem(storageKeyForAccount(window._activeAccountKey), JSON.stringify(erp)); } catch (e) {}
     renderApp(false);
   } finally {
     _isApplyingRemote = false;
@@ -174,7 +215,7 @@ function renderAuth() {
 
       <div class="seg-toggle">
         <button class="seg-btn ${authTab==='login'?'active-gold':''}" onclick="authTab='login'; renderAuth()">Sign In</button>
-        <button class="seg-btn ${authTab==='register'?'active-gold':''}" onclick="authTab='register'; renderAuth()">Register</button>
+        <button class="seg-btn ${authTab==='register'?'active-gold':''}" onclick="authTab='register'; renderAuth()">Sign Up</button>
       </div>
 
       ${authTab === 'login' ? `
@@ -194,13 +235,12 @@ function renderAuth() {
           <input id="loginPass" class="input" type="password" placeholder="Enter your password" autocomplete="current-password" />
         </div>
         <button class="btn-primary w-full" onclick="handleLogin()">Sign In</button>
-        <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div style="display:flex;justify-content:flex-start;align-items:center;">
           <button class="btn-ghost" style="padding:0;font-size:12px;" onclick="authTab='reset'; renderAuth()">Forgot password?</button>
-          <button class="btn-ghost" style="padding:0;font-size:12px;" onclick="openDemoRolesModal()">Role Demo Access</button>
         </div>
       ` : authTab === 'register' ? `
         <div>
-          <label class="field-label" for="regName">Full Name / Business Name</label>
+          <label class="field-label" for="regName">Full Name / Store Name</label>
           <input id="regName" class="input" placeholder="e.g. Sarah Ahmed" />
         </div>
         <div>
@@ -212,21 +252,14 @@ function renderAuth() {
           <input id="regPhone" class="input" type="tel" placeholder="+971 50 000 0000" />
         </div>
         <div>
-          <label class="field-label" for="regRole">Account Type</label>
-          <select id="regRole" class="select">
-            <option value="customer">Retail Customer</option>
-            <option value="wholesale_customer">Wholesale / Bulk Customer</option>
-          </select>
-        </div>
-        <div>
           <label class="field-label" for="regPass">Create Password</label>
-          <input id="regPass" class="input" type="password" placeholder="Create a strong password" />
+          <input id="regPass" class="input" type="password" placeholder="Create a strong password (min 6 chars)" />
         </div>
         <button class="btn-primary w-full" onclick="handleRegister()">Create Account</button>
       ` : `
         <div>
-          <label class="field-label" for="resetId">Registered Email or Phone</label>
-          <input id="resetId" class="input" placeholder="Enter your email or phone" />
+          <label class="field-label" for="resetId">Registered Email</label>
+          <input id="resetId" class="input" placeholder="Enter your email" />
         </div>
         <button class="btn-primary w-full" onclick="handleReset()">Send Password Reset Link</button>
         <button class="btn-outline w-full" onclick="authTab='login'; renderAuth()">Back to Sign In</button>
@@ -235,12 +268,60 @@ function renderAuth() {
   `;
 }
 
+async function activateAccountSession(accountKey, userObj) {
+  window._activeAccountKey = accountKey;
+  localStorage.setItem(ACTIVE_ACCOUNT_KEY, accountKey);
+  erp = loadAccountERP(accountKey, userObj);
+
+  if (accountKey === 'main') {
+    const mainU = erp.users.find(x => window.isMainOwnerEmail && window.isMainOwnerEmail(x.email)) || erp.users[0];
+    if (mainU) erp.currentUserId = mainU.id;
+  } else {
+    let u = erp.users.find(x => (userObj.email && x.email.toLowerCase() === userObj.email.toLowerCase()) || x.id === userObj.id);
+    if (!u) {
+      u = {
+        id: userObj.id || 'USR-01',
+        name: userObj.name || 'Store Owner',
+        email: userObj.email || '',
+        phone: userObj.phone || '',
+        role: 'admin',
+        branchId: 'ALL',
+        status: 'Active',
+        verified: true,
+        passwordHash: userObj.passwordHash || ''
+      };
+      erp.users = [u];
+    } else {
+      u.role = 'admin';
+      if (userObj.name) u.name = userObj.name;
+    }
+    erp.currentUserId = u.id;
+  }
+
+  erp.activeNav = erp.activeNav && ['add', 'sales', 'stock', 'report'].includes(erp.activeNav) ? erp.activeNav : 'stock';
+  erp.selectedBranchId = 'ALL';
+  uiState.saleSelectedSku = erp.products[0]?.sku || '';
+  uiState.editProductSku = erp.products[0]?.sku || '';
+  saveERP();
+
+  if (window.bindAccountFirebaseSync) {
+    window.bindAccountFirebaseSync(accountKey);
+    if (window.pullFromFirebaseNow) {
+      window.pullFromFirebaseNow().catch(() => {});
+    }
+  }
+
+  const cur = currentUser();
+  showToast(`Signed in as ${cur ? cur.name : 'Store Owner'}`);
+  renderApp(true);
+}
+
 async function handleGoogleSignIn() {
   if (window.firebaseGoogleSignIn) {
     try {
       const fbUser = await window.firebaseGoogleSignIn();
       if (fbUser && fbUser.email) {
-        completeGoogleLogin(fbUser.email, fbUser.displayName);
+        completeGoogleLogin(fbUser.email, fbUser.displayName, fbUser.uid);
         return;
       }
     } catch (e) {
@@ -252,7 +333,7 @@ async function handleGoogleSignIn() {
       <strong class="font-display" style="font-size:16px;">Continue with Google</strong>
       <button class="btn-outline" onclick="closeModal()">✕</button>
     </div>
-    <div class="text-muted">Enter your Google account email to sign in (verified accounts only):</div>
+    <div class="text-muted">Enter your Google account email to sign in:</div>
     <div>
       <label class="field-label" for="gEmailInput">Google Email</label>
       <input id="gEmailInput" class="input" type="email" placeholder="yourname@gmail.com" />
@@ -261,20 +342,15 @@ async function handleGoogleSignIn() {
   `);
 }
 
-function completeGoogleLogin(emailRaw, displayName) {
+function completeGoogleLogin(emailRaw, displayName, uid) {
   const email = (emailRaw || '').trim().toLowerCase();
   if (!email || !email.includes('@')) { showToast('Enter a valid Google email'); return; }
-  let u = erp.users.find(x => x.email.toLowerCase() === email);
-  if (!u) {
-    const cusId = 'CUS-' + String(erp.customers.length + 10);
-    const name = displayName || email.split('@')[0];
-    erp.customers.push({ id: cusId, name, type: 'Retail', email, phone: '-', address: 'Google Sign-In', minOrderQty: 1 });
-    u = { id: 'USR-' + String(erp.users.length + 10), name, email, phone: '-', role: 'customer', branchId: 'ALL', linkedEntityId: cusId, status: 'Active', verified: true, passwordHash: '' };
-    erp.users.push(u);
-    logAudit(`Google Sign-In registered customer: ${email}`);
-  }
+  const accountKey = window.getAccountKey(email);
+  const name = displayName || email.split('@')[0];
+  const userObj = { id: uid || 'USR-01', name, email, phone: '', role: 'admin' };
+  saveLocalAccountRecord(email, { ...userObj, accountKey });
   closeModal();
-  quickLogin(u.id);
+  activateAccountSession(accountKey, userObj);
 }
 
 function confirmGoogleSignIn() {
@@ -286,6 +362,7 @@ function openSyncStatusModal() {
   const st = window._fbSyncState || { mode: 'local', label: 'Local Live', hasCloud: false };
   const u = currentUser();
   const isAdmin = u && u.role === 'admin';
+  const safeUpdater = window.safeDisplayEmail ? (window.safeDisplayEmail(st.lastUpdatedBy) || 'Owner') : st.lastUpdatedBy;
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <strong class="font-display" style="font-size:16px;">Live Cloud Sync</strong>
@@ -298,16 +375,16 @@ function openSyncStatusModal() {
       </div>
       <div class="text-muted" style="margin-top:6px;">
         ${st.hasCloud
-          ? `Connected to Firebase project <strong>buy-seven</strong>. Every edit from the Main Account syncs live across devices.`
-          : `Running in Local Live mode. When deployed on <strong>buy-seven.web.app</strong>, Firebase Hosting auto-connects Cloud Firestore.`
+          ? `Connected to live cloud sync. Every edit in your account syncs live across your devices.`
+          : `Running in Local Live mode. When deployed on Firebase Hosting, cloud sync connects automatically.`
         }
       </div>
-      ${st.lastSyncAt ? `<div class="text-muted" style="margin-top:6px;">Last synced: <span class="nowrap">${st.lastSyncAt.slice(0,19).replace('T',' ')}</span>${st.lastUpdatedBy ? ' by ' + st.lastUpdatedBy : ''}</div>` : ''}
+      ${st.lastSyncAt ? `<div class="text-muted" style="margin-top:6px;">Last synced: <span class="nowrap">${st.lastSyncAt.slice(0,19).replace('T',' ')}</span>${safeUpdater ? ' by ' + safeUpdater : ''}</div>` : ''}
       ${st.error ? `<div class="text-red" style="margin-top:6px;font-size:11px;">${st.error}</div>` : ''}
     </div>
     ${st.hasCloud ? `
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <button class="btn-primary" onclick="if(window.pushToFirebase&&currentUser()){window.pushToFirebase(erp,{updatedBy:currentUser().email,updatedByRole:currentUser().role});showToast('Pushing live update...');}">Push Live Now</button>
+        <button class="btn-primary" onclick="if(window.pushToFirebase&&currentUser()){window.pushToFirebase(erp,{updatedBy:currentUser().name,updatedByRole:currentUser().role});showToast('Pushing live update...');}">Push Live Now</button>
         <button class="btn-outline" onclick="if(window.pullFromFirebaseNow){window.pullFromFirebaseNow().then(ok=>showToast(ok?'Pulled latest live data':'No cloud snapshot yet'));}">Pull Latest</button>
       </div>
     ` : ''}
@@ -330,73 +407,102 @@ function openSyncStatusModal() {
   `);
 }
 
-function openDemoRolesModal() {
-  openModalHTML(`
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <strong class="font-display" style="font-size:16px;">Role Demo Access</strong>
-      <button class="btn-outline" onclick="closeModal()">✕</button>
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-      ${erp.users.map(u => `
-        <button class="btn-outline" style="text-align:left;padding:8px 10px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;" onclick="closeModal(); quickLogin('${u.id}')">
-          <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;">${u.name}</div>
-          <div class="text-muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;">${window.ROLE_META[u.role].label}</div>
-        </button>
-      `).join('')}
-    </div>
-  `);
-}
-
 function quickLogin(userId) {
   const u = erp.users.find(x => x.id === userId);
   if (!u || u.status !== 'Active') { showToast('Account is disabled'); return; }
   erp.currentUserId = u.id;
-  const isPortal = ['customer', 'wholesale_customer', 'supplier', 'investor'].includes(u.role);
-  erp.activeNav = isPortal ? window.ROLE_META[u.role].nav[0] : 'report';
-  erp.selectedBranchId = u.branchId && u.branchId !== 'ALL' ? u.branchId : 'ALL';
+  erp.activeNav = 'stock';
+  erp.selectedBranchId = 'ALL';
   showToast(`Signed in as ${u.name}`);
   renderApp(true);
 }
 
-function handleLogin() {
+async function handleLogin() {
   const id = (document.getElementById('loginId').value || '').trim().toLowerCase();
   const pass = document.getElementById('loginPass').value || '';
   if (!id || !pass) { showToast('Enter your email/phone and password'); return; }
-  const u = erp.users.find(x => (x.email.toLowerCase() === id || x.phone.toLowerCase() === id) && x.passwordHash === pass);
-  if (!u) { showToast('Invalid email/phone or password'); return; }
-  if (u.status !== 'Active') { showToast('Account is disabled by Administrator'); return; }
-  quickLogin(u.id);
+
+  // 1. Check Main Owner account
+  if (window.isMainOwnerEmail(id) || id === '+971502470000') {
+    const mainState = loadAccountERP('main');
+    const mainU = mainState.users.find(x => window.isMainOwnerEmail(x.email));
+    if (mainU && mainU.passwordHash === pass) {
+      activateAccountSession('main', mainU);
+      return;
+    }
+  }
+
+  // 2. Try Firebase Email/Password Auth if available
+  if (window.firebaseEmailSignIn && id.includes('@')) {
+    try {
+      const fbUser = await window.firebaseEmailSignIn(id, pass);
+      if (fbUser && fbUser.email) {
+        const accountKey = window.getAccountKey(fbUser.email);
+        const userObj = { id: fbUser.uid, name: fbUser.displayName || fbUser.email.split('@')[0], email: fbUser.email, phone: '', role: 'admin', passwordHash: pass };
+        saveLocalAccountRecord(fbUser.email, { ...userObj, accountKey });
+        activateAccountSession(accountKey, userObj);
+        return;
+      }
+    } catch (e) {
+      // Fall through to local account check
+    }
+  }
+
+  // 3. Check local isolated accounts registry
+  const accounts = getLocalAccounts();
+  const matched = Object.values(accounts).find(a =>
+    ((a.email && a.email.toLowerCase() === id) || (a.phone && a.phone.toLowerCase() === id)) && a.passwordHash === pass
+  );
+  if (matched) {
+    activateAccountSession(matched.accountKey || window.getAccountKey(matched.email), matched);
+    return;
+  }
+
+  showToast('Invalid email/phone or password');
 }
 
-function handleRegister() {
+async function handleRegister() {
   const name = (document.getElementById('regName').value || '').trim();
   const email = (document.getElementById('regEmail').value || '').trim().toLowerCase();
   const phone = (document.getElementById('regPhone').value || '').trim();
-  const role = document.getElementById('regRole').value;
   const pass = document.getElementById('regPass').value || '';
   if (!name || (!email && !phone) || !pass) { showToast('Fill all required fields'); return; }
-  if (email === window.MAIN_ADMIN_EMAIL.toLowerCase()) {
-    showToast('This email is protected for the Main Administrator.');
+  if (window.isMainOwnerEmail && window.isMainOwnerEmail(email)) {
+    showToast('Unable to register with this email.');
     return;
   }
-  if (erp.users.some(x => email && x.email.toLowerCase() === email)) {
-    showToast('Email already registered');
+
+  const accounts = getLocalAccounts();
+  if (email && accounts[email]) {
+    showToast('Email already registered. Please sign in.');
     return;
   }
-  const cusId = 'CUS-' + String(erp.customers.length + 10);
-  erp.customers.push({ id: cusId, name, type: role === 'wholesale_customer' ? 'Wholesale' : 'Retail', email, phone, address: 'Registered Online', minOrderQty: role === 'wholesale_customer' ? 5 : 1 });
-  const usrId = 'USR-' + String(erp.users.length + 10);
-  erp.users.push({ id: usrId, name, email, phone, role, branchId: 'ALL', linkedEntityId: cusId, status: 'Active', verified: true, passwordHash: pass });
-  logAudit(`Registered ${role}: ${name}`);
-  showToast('Account created! You can now sign in.');
-  authTab = 'login';
-  saveERP();
-  renderAuth();
+
+  let uid = 'USR-' + Date.now();
+  if (window.firebaseEmailSignUp && email) {
+    try {
+      const fbUser = await window.firebaseEmailSignUp(email, pass);
+      if (fbUser && fbUser.uid) uid = fbUser.uid;
+    } catch (e) {
+      if (e && e.code === 'auth/email-already-in-use') {
+        showToast('Email already registered. Please sign in.');
+        return;
+      }
+    }
+  }
+
+  const accountKey = window.getAccountKey(email || phone);
+  const userObj = { id: uid, name, businessName: name, email, phone, role: 'admin', passwordHash: pass, accountKey };
+  saveLocalAccountRecord(email || phone, userObj);
+  activateAccountSession(accountKey, userObj);
 }
 
-function handleReset() {
+async function handleReset() {
   const id = (document.getElementById('resetId').value || '').trim();
-  if (!id) { showToast('Enter your email or phone'); return; }
+  if (!id) { showToast('Enter your email'); return; }
+  if (window.firebasePasswordReset && id.includes('@')) {
+    try { await window.firebasePasswordReset(id); } catch (e) {}
+  }
   showToast(`Recovery link sent to ${id}`);
   authTab = 'login';
   renderAuth();
@@ -404,8 +510,11 @@ function handleReset() {
 
 function logout() {
   toggleAdvanceMenu(false);
+  localStorage.removeItem(ACTIVE_ACCOUNT_KEY);
+  window._activeAccountKey = '';
+  erp = window.createAccountERPState({ id: null, name: 'Guest', email: '' });
   erp.currentUserId = null;
-  saveERP();
+  if (window.firebaseSignOut) window.firebaseSignOut();
   renderApp(false);
 }
 
@@ -630,9 +739,81 @@ function renderReport() {
   `;
 }
 
+// Custom Product Picker with Thumbnails & Smaller Text
+function renderProductPicker(opts) {
+  const { id, selectedSku, branchId = erp.selectedBranchId, showStock = false, showPrice = false, onSelectFn = 'onGenericPickerSelect' } = opts;
+  const products = erp.products || [];
+  const sel = products.find(p => p.sku === selectedSku) || products[0] || null;
+  const isOpen = uiState.openPickerId === id;
+  if (!sel) {
+    return `<div class="text-muted" style="font-size:12px;padding:8px 0;">No products available. Add a product first.</div>`;
+  }
+  const selSub = showStock ? `${getProductStock(sel, branchId)} in stock` : (showPrice ? fmt(sel.sellingPrice) : sel.sku);
+  return `
+    <div class="prod-picker" data-picker-id="${id}">
+      <input type="hidden" id="${id}" value="${sel.sku}" />
+      <button type="button" class="prod-picker-trigger" onclick="event.stopPropagation(); toggleProductPicker('${id}')">
+        <img src="${sel.image || window.FALLBACK_IMG}" alt="${sel.name}" class="prod-picker-thumb" />
+        <span class="prod-picker-text">${sel.sku} • ${sel.name}</span>
+        <span class="prod-picker-sub">${selSub}</span>
+        <span style="font-size:11px;color:var(--text-muted);flex-shrink:0;">▾</span>
+      </button>
+      ${isOpen ? `
+        <div class="prod-picker-menu">
+          ${products.map(p => {
+            const sub = showStock ? `${getProductStock(p, branchId)} left` : (showPrice ? fmt(p.sellingPrice) : '');
+            return `
+              <button type="button" class="prod-picker-opt ${p.sku === sel.sku ? 'selected' : ''}" onclick="event.stopPropagation(); ${onSelectFn}('${id}', '${p.sku}')">
+                <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="prod-picker-thumb" loading="lazy" />
+                <span class="prod-picker-text">${p.sku} • ${p.name}</span>
+                ${sub ? `<span class="prod-picker-sub">${sub}</span>` : ''}
+              </button>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function toggleProductPicker(id) {
+  uiState.openPickerId = uiState.openPickerId === id ? '' : id;
+  const inModal = !document.getElementById('modalBackdrop').classList.contains('hidden');
+  if (inModal) {
+    const picker = document.querySelector(`.prod-picker[data-picker-id="${id}"]`);
+    if (picker) {
+      const menu = picker.querySelector('.prod-picker-menu');
+      if (menu) { menu.remove(); uiState.openPickerId = ''; return; }
+    }
+  }
+  renderApp(false);
+}
+
+function onEditProdPickerSelect(id, sku) {
+  uiState.openPickerId = '';
+  uiState.editProductSku = sku;
+  pendingImg = '';
+  renderApp(false);
+}
+
+function onSaleProdPickerSelect(id, sku) {
+  uiState.openPickerId = '';
+  uiState.saleSelectedSku = sku;
+  uiState.saleCustomTotal = '';
+  renderApp(false);
+}
+
+document.addEventListener('click', () => {
+  if (uiState.openPickerId) {
+    uiState.openPickerId = '';
+    renderApp(false);
+  }
+});
+
 // 2. ADD TAB (Exact BusinessX UI: Add | Edit Product with Camera/Gallery, Item ID AUTO, Item Name, + Add Size, Quantity, Cost/Selling Price, Tax %, SAVE)
 function renderAdd() {
-  const isEdit = uiState.addTabMode === 'edit';
+  const hasProds = erp.products.length > 0;
+  const isEdit = uiState.addTabMode === 'edit' && hasProds;
   const editProd = isEdit ? (erp.products.find(p => p.sku === uiState.editProductSku) || erp.products[0]) : null;
   if (isEdit && editProd && !pendingImg) pendingImg = editProd.image || '';
 
@@ -643,16 +824,14 @@ function renderAdd() {
   return `
     <div class="seg-toggle">
       <button class="seg-btn ${!isEdit?'active-gold':''}" onclick="uiState.addTabMode='add'; pendingImg=''; renderApp(false)">Add</button>
-      <button class="seg-btn ${isEdit?'active-gold':''}" onclick="uiState.addTabMode='edit'; uiState.editProductSku=erp.products[0].sku; pendingImg=''; renderApp(false)">Edit</button>
+      <button class="seg-btn ${isEdit?'active-gold':''}" onclick="if(!erp.products.length){showToast('No products to edit yet');return;} uiState.addTabMode='edit'; uiState.editProductSku=erp.products[0].sku; pendingImg=''; renderApp(false)">Edit</button>
     </div>
 
     <div class="card" style="display:flex;flex-direction:column;gap:12px;">
       ${isEdit ? `
         <div>
-          <label class="field-label" for="editSelectProd">Select Item to Edit</label>
-          <select id="editSelectProd" class="select" onchange="uiState.editProductSku=this.value; pendingImg=''; renderApp(false)">
-            ${erp.products.map(p => `<option value="${p.sku}" ${p.sku===editProd.sku?'selected':''}>${p.sku} • ${p.name}</option>`).join('')}
-          </select>
+          <label class="field-label">Select Item to Edit</label>
+          ${renderProductPicker({ id: 'editSelectProd', selectedSku: editProd.sku, onSelectFn: 'onEditProdPickerSelect' })}
         </div>
       ` : ''}
 
@@ -847,10 +1026,8 @@ function renderSales() {
         </div>
 
         <div>
-          <label class="field-label" for="saleProdSelect">Product</label>
-          <select id="saleProdSelect" class="select" onchange="uiState.saleSelectedSku=this.value; uiState.saleCustomTotal=''; renderApp(false)">
-            ${erp.products.map(p => `<option value="${p.sku}" ${p.sku===selProd.sku?'selected':''}>${p.sku} • ${p.name} (${getProductStock(p, defaultBr)} in stock)</option>`).join('')}
-          </select>
+          <label class="field-label">Product</label>
+          ${renderProductPicker({ id: 'saleProdSelect', selectedSku: selProd ? selProd.sku : '', branchId: defaultBr, showStock: true, onSelectFn: 'onSaleProdPickerSelect' })}
         </div>
 
         <div>
@@ -1116,36 +1293,73 @@ function renderStock() {
     </div>
 
     <div style="display:flex;flex-direction:column;gap:8px;">
-      ${list.map(p => {
+      ${list.length === 0 ? `
+        <div class="card text-muted" style="text-align:center;padding:24px 12px;">
+          No products found. Tap <strong>+ Add Item</strong> or the <strong>Add</strong> tab to create a product.
+        </div>
+      ` : list.map(p => {
         const qty = getProductStock(p, brId);
         const cls = qty <= 0 ? 'border-l-red' : (qty <= p.minStock ? 'border-l-amber' : 'border-l-green');
         const qtyCol = qty <= 0 ? 'text-red' : (qty <= p.minStock ? 'text-amber' : 'text-green');
         return `
           <div class="bx-item-card ${cls}">
-            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+            <div style="display:flex;align-items:flex-start;gap:10px;min-width:0;flex:1;">
               <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="thumb-sm" loading="lazy" />
               <div style="min-width:0;flex:1;">
                 <div style="display:flex;gap:6px;align-items:center;">
                   <strong style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</strong>
                   ${getStockBadge(qty, p.minStock)}
                 </div>
-                <div class="text-muted"><span class="nowrap">${p.sku}</span> • <span class="nowrap">${p.brand}</span></div>
+                <div class="text-muted"><span class="nowrap">${p.sku}</span> • <span class="nowrap">${p.category || 'Product'}</span></div>
                 <div class="text-muted tabular">${canProfit ? `<span class="nowrap">Cost ${fmt(p.purchasePrice)}</span> · ` : ''}<span class="nowrap">Sell <strong style="color:var(--text-primary)">${fmt(p.sellingPrice)}</strong></span></div>
+                <div class="stock-action-row">
+                  <button class="btn-outline" onclick="openProductDetail('${p.sku}')">Print</button>
+                  <button class="btn-outline" onclick="openProductModal('${p.sku}')">Edit</button>
+                  <button class="btn-outline btn-danger-outline" onclick="confirmDeleteProduct('${p.sku}')">Delete</button>
+                  <button class="btn-outline" onclick="openStockAdjustModal('${p.sku}')">±</button>
+                </div>
               </div>
             </div>
-            <div style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+            <div style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-start;">
               <div class="font-display tabular ${qtyCol}" style="font-size:18px;font-weight:700;line-height:1;">${qty}</div>
-              <div style="display:flex;gap:4px;">
-                <button class="btn-outline" style="min-height:28px;padding:2px 7px;font-size:11px;" onclick="openProductDetail('${p.sku}')">Print</button>
-                <button class="btn-outline" style="min-height:28px;padding:2px 7px;font-size:11px;" onclick="openProductModal('${p.sku}')">Edit</button>
-                <button class="btn-outline" style="min-height:28px;padding:2px 7px;font-size:11px;" onclick="openStockAdjustModal('${p.sku}')">±</button>
-              </div>
             </div>
           </div>
         `;
       }).join('')}
     </div>
   `;
+}
+
+function confirmDeleteProduct(sku) {
+  const p = erp.products.find(x => x.sku === sku);
+  if (!p) return;
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display">Delete ${p.sku}?</strong>
+      <button class="btn-outline" onclick="closeModal()">✕</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <img src="${p.image || window.FALLBACK_IMG}" class="thumb-sm" />
+      <div class="text-muted">Are you sure you want to remove <strong>${p.name}</strong> from your stock?</div>
+    </div>
+    <div class="grid-2">
+      <button class="btn-outline" onclick="closeModal()">Cancel</button>
+      <button class="btn-primary" style="background:var(--red);color:#fff;" onclick="deleteProduct('${p.sku}')">Delete</button>
+    </div>
+  `);
+}
+
+function deleteProduct(sku) {
+  const idx = erp.products.findIndex(x => x.sku === sku);
+  if (idx === -1) { closeModal(); return; }
+  const removed = erp.products[idx];
+  erp.products.splice(idx, 1);
+  if (uiState.saleSelectedSku === sku) uiState.saleSelectedSku = erp.products[0]?.sku || '';
+  if (uiState.editProductSku === sku) uiState.editProductSku = erp.products[0]?.sku || '';
+  logAudit(`Deleted product ${sku}: ${removed.name}`);
+  closeModal();
+  showToast(`Deleted ${sku}`);
+  renderApp(true);
 }
 
 // ==========================================
@@ -1261,19 +1475,19 @@ function openProductModal(sku) {
     <div style="display:flex;gap:12px;align-items:center;">
       <img id="mProdImgPrev" src="${pendingImg || window.FALLBACK_IMG}" class="thumb-lg" />
       <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
-        <label class="btn-outline" style="text-align:center;cursor:pointer;">📷 Choose / Take Picture<input type="file" accept="image/*" capture="environment" onchange="handleImgUpload(this)" style="display:none;"></label>
+        <div class="grid-2" style="gap:6px;">
+          <label class="btn-outline" style="text-align:center;cursor:pointer;">📷 Camera<input type="file" accept="image/*" capture="environment" onchange="handleImgUpload(this)" style="display:none;"></label>
+          <label class="btn-outline" style="text-align:center;cursor:pointer;">🖼️ Gallery<input type="file" accept="image/*" onchange="handleImgUpload(this)" style="display:none;"></label>
+        </div>
         <input id="mProdImgUrl" class="input" placeholder="Or paste image URL..." value="${pendingImg.startsWith('data:')?'':pendingImg}" oninput="pendingImg=this.value;document.getElementById('mProdImgPrev').src=pendingImg||window.FALLBACK_IMG" />
       </div>
     </div>
+    <div><label class="field-label">Product Name</label><input id="mProdName" class="input" value="${p?p.name:''}" /></div>
     <div class="grid-2">
-      <div><label class="field-label">Product Name</label><input id="mProdName" class="input" value="${p?p.name:''}" /></div>
-      <div><label class="field-label">Brand Name</label><input id="mProdBrand" class="input" value="${p?p.brand:''}" /></div>
       <div><label class="field-label">Barcode</label><input id="mProdBarcode" class="input" value="${p?(p.barcode||''):''}" /></div>
       <div><label class="field-label">Category</label><select id="mProdCat" class="select">${['Watches', 'Sunglasses & Optical', 'Perfumes', 'Jewelry', 'Accessories'].map(c => `<option ${p&&p.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
       <div><label class="field-label">Cost Price (${erp.settings.currency})</label><input id="mProdCost" class="input tabular" type="number" value="${p?p.purchasePrice:''}" /></div>
       <div><label class="field-label">Selling Price (${erp.settings.currency})</label><input id="mProdSell" class="input tabular" type="number" value="${p?p.sellingPrice:''}" /></div>
-      <div><label class="field-label">Wholesale Price (${erp.settings.currency})</label><input id="mProdWhole" class="input tabular" type="number" value="${p?p.wholesalePrice:''}" /></div>
-      <div><label class="field-label">Supplier</label><select id="mProdSup" class="select">${erp.suppliers.map(s => `<option value="${s.id}" ${p&&p.supplierId===s.id?'selected':''}>${s.name}</option>`).join('')}</select></div>
     </div>
     <button class="btn-primary w-full" onclick="saveProduct('${p?p.sku:''}')">${p ? 'Update Product' : 'Save Product'}</button>
   `);
@@ -1283,21 +1497,22 @@ function saveProduct(existingSku) {
   const name = document.getElementById('mProdName').value.trim();
   const sellingPrice = parseFloat(document.getElementById('mProdSell').value) || 0;
   if (!name || sellingPrice <= 0) { showToast('Product name & selling price required'); return; }
+  const existing = existingSku ? erp.products.find(x => x.sku === existingSku) : null;
   const data = {
     name,
-    brand: document.getElementById('mProdBrand').value.trim() || '247 Studio',
+    brand: existing ? (existing.brand || '247 Studio') : '247 Studio',
     barcode: document.getElementById('mProdBarcode').value.trim(),
     category: document.getElementById('mProdCat').value,
     purchasePrice: parseFloat(document.getElementById('mProdCost').value) || 0,
     sellingPrice,
-    wholesalePrice: parseFloat(document.getElementById('mProdWhole').value) || sellingPrice,
-    supplierId: document.getElementById('mProdSup').value,
-    description: '',
+    wholesalePrice: existing ? (existing.wholesalePrice || sellingPrice) : sellingPrice,
+    supplierId: existing ? (existing.supplierId || '') : (erp.suppliers[0]?.id || ''),
+    description: existing ? (existing.description || '') : '',
     image: pendingImg || window.FALLBACK_IMG,
     updatedAt: nowStr()
   };
-  if (existingSku) {
-    Object.assign(erp.products.find(x => x.sku === existingSku), data);
+  if (existing) {
+    Object.assign(existing, data);
     logAudit(`Updated ${existingSku}`);
   } else {
     const sku = 'SKU-' + String(erp.products.length + 1).padStart(3, '0');

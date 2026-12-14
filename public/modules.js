@@ -225,7 +225,7 @@ function openPrintableInvoice(saleId) {
         <div style="min-width:0;">
           <div class="font-display" style="font-size:17px;font-weight:800;">${st.businessName}</div>
           <div class="text-muted"><span class="nowrap">${st.website}</span> • <span class="nowrap">${st.phone}</span></div>
-          <div class="text-muted" style="word-break:break-word;">${st.adminEmail}</div>
+          ${window.safeDisplayEmail(st.adminEmail) ? `<div class="text-muted" style="word-break:break-word;">${window.safeDisplayEmail(st.adminEmail)}</div>` : ''}
           <div class="text-muted">${br ? br.name + ' (' + br.address + ')' : st.address}</div>
         </div>
       </div>
@@ -779,7 +779,7 @@ window.renderUsersModule = function() {
             ${erp.users.map(u => `
               <tr>
                 <td class="cell-main"><strong>${u.name}</strong></td>
-                <td data-label="Contact"><div class="cell-stack"><span>${u.email}</span><span class="text-muted nowrap">${u.phone}</span></div></td>
+                <td data-label="Contact"><div class="cell-stack"><span>${window.safeDisplayEmail(u.email) || 'Owner Account'}</span><span class="text-muted nowrap">${u.phone}</span></div></td>
                 <td data-label="Role"><span class="badge badge-gold">${window.ROLE_META[u.role]?.label || u.role}</span></td>
                 <td data-label="Branch">${u.branchId === 'ALL' ? 'All Branches' : (erp.branches.find(b => b.id === u.branchId)?.name || u.branchId)}</td>
                 <td data-label="Status"><span class="badge ${u.status==='Active'?'badge-green':'badge-red'}">${u.status}</span></td>
@@ -928,7 +928,7 @@ window.renderSettingsModule = function() {
         <div class="grid-2">
           <div><label class="text-muted">Business Name</label><input id="setName" class="input" value="${s.businessName}" /></div>
           <div><label class="text-muted">Currency</label><input id="setCur" class="input" value="${s.currency}" /></div>
-          <div><label class="text-muted">Contact Email</label><input id="setEmail" class="input" value="${s.adminEmail}" /></div>
+          <div><label class="text-muted">Contact Email</label><input id="setEmail" class="input" value="${window.safeDisplayEmail(s.adminEmail)}" /></div>
           <div><label class="text-muted">Phone</label><input id="setPhone" class="input" value="${s.phone}" /></div>
           <div><label class="text-muted">Website</label><input id="setWeb" class="input" value="${s.website}" /></div>
           <div><label class="text-muted">Address</label><input id="setAddr" class="input" value="${s.address}" /></div>

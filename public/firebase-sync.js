@@ -84,10 +84,21 @@ function extractSyncPayload(state, meta = {}) {
 
 let _pushTimer = null;
 let _lastPushIso = '';
+let _db = null;
 let _dbRef = null;
+let _currentAccountKey = 'main';
+let _unsubSnapshot = null;
+let _docFn = null;
 let _setDocFn = null;
 let _getDocFn = null;
+let _onSnapshotFn = null;
 let _authInstance = null;
+
+function maskSyncUser(val) {
+  if (!val) return 'Account';
+  if (window.isMainOwnerEmail && window.isMainOwnerEmail(val)) return 'Main Account';
+  return val;
+}
 
 async function initFirebase() {
   if ('serviceWorker' in navigator) {
@@ -104,20 +115,20 @@ async function initFirebase() {
   try {
     const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js');
     const { getFirestore, doc, setDoc, getDoc, onSnapshot, enableIndexedDbPersistence } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js');
-    const { getAuth, GoogleAuthProvider, signInWithPopup } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
+    const { getAuth, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
 
     const app = getApps().length ? getApps()[0] : initializeApp(config);
-    const db = getFirestore(app);
-    await enableIndexedDbPersistence(db).catch(() => {});
+    _db = getFirestore(app);
+    await enableIndexedDbPersistence(_db).catch(() => {});
 
     _authInstance = getAuth(app);
-    _dbRef = doc(db, 'shops', 'main');
+    _docFn = doc;
     _setDocFn = setDoc;
     _getDocFn = getDoc;
+    _onSnapshotFn = onSnapshot;
     window._fbSyncState.hasCloud = true;
     setSyncStatus('Live Cloud', 'live');
 
-    // Real-time Google Sign-In via Firebase Auth
     window.firebaseGoogleSignIn = async () => {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
@@ -125,21 +136,55 @@ async function initFirebase() {
       return cred.user;
     };
 
-    // Real-time listener: any live update from Main Account reflects immediately on all devices
-    onSnapshot(_dbRef, (snap) => {
-      if (!snap.exists()) return;
-      const data = snap.data();
-      if (data.updatedAt && data.updatedAt === _lastPushIso) return;
-      window._fbSyncState.lastSyncAt = data.updatedAt || new Date().toISOString();
-      window._fbSyncState.lastUpdatedBy = data.updatedBy || 'Main Account';
-      setSyncStatus('Live Cloud', 'live');
-      if (window.applyRemoteState) {
-        window.applyRemoteState(data);
+    window.firebaseEmailSignUp = async (email, password) => {
+      const cred = await createUserWithEmailAndPassword(_authInstance, email, password);
+      return cred.user;
+    };
+
+    window.firebaseEmailSignIn = async (email, password) => {
+      const cred = await signInWithEmailAndPassword(_authInstance, email, password);
+      return cred.user;
+    };
+
+    window.firebasePasswordReset = async (email) => {
+      await sendPasswordResetEmail(_authInstance, email);
+    };
+
+    window.firebaseSignOut = async () => {
+      try { await signOut(_authInstance); } catch (e) {}
+    };
+
+    window.bindAccountFirebaseSync = (accountKey) => {
+      if (!_db || !_docFn || !_onSnapshotFn) return;
+      const key = (accountKey || 'main').trim() || 'main';
+      if (_unsubSnapshot && _currentAccountKey === key && _dbRef) return;
+      if (_unsubSnapshot) {
+        try { _unsubSnapshot(); } catch (e) {}
+        _unsubSnapshot = null;
       }
-    }, (err) => {
-      window._fbSyncState.error = err && err.message ? err.message : 'Sync listener error';
-      setSyncStatus('Offline Queued', 'queued');
-    });
+      _currentAccountKey = key;
+      _dbRef = _docFn(_db, 'shops', key);
+      _unsubSnapshot = _onSnapshotFn(_dbRef, (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        if (data.updatedAt && data.updatedAt === _lastPushIso) return;
+        window._fbSyncState.lastSyncAt = data.updatedAt || new Date().toISOString();
+        window._fbSyncState.lastUpdatedBy = maskSyncUser(data.updatedBy);
+        setSyncStatus('Live Cloud', 'live');
+        if (window.applyRemoteState) {
+          window.applyRemoteState(data, key);
+        }
+      }, (err) => {
+        window._fbSyncState.error = err && err.message ? err.message : 'Sync listener error';
+        setSyncStatus('Offline Queued', 'queued');
+      });
+    };
+
+    // Bind active account if already signed in
+    const initialKey = window._activeAccountKey || null;
+    if (initialKey) {
+      window.bindAccountFirebaseSync(initialKey);
+    }
 
     window.pushToFirebase = (state, meta = {}) => {
       if (!_dbRef || !_setDocFn) return;
@@ -147,11 +192,15 @@ async function initFirebase() {
       setSyncStatus('Syncing...', 'live');
       _pushTimer = setTimeout(async () => {
         try {
-          const payload = extractSyncPayload(state, meta);
+          const safeMeta = {
+            ...meta,
+            updatedBy: maskSyncUser(meta.updatedBy)
+          };
+          const payload = extractSyncPayload(state, safeMeta);
           _lastPushIso = payload.updatedAt;
           await _setDocFn(_dbRef, payload, { merge: true });
           window._fbSyncState.lastSyncAt = payload.updatedAt;
-          window._fbSyncState.lastUpdatedBy = payload.updatedBy;
+          window._fbSyncState.lastUpdatedBy = maskSyncUser(payload.updatedBy);
           window._fbSyncState.error = '';
           setSyncStatus('Live Cloud', 'live');
         } catch (err) {
@@ -167,8 +216,8 @@ async function initFirebase() {
       if (snap.exists() && window.applyRemoteState) {
         const data = snap.data();
         window._fbSyncState.lastSyncAt = data.updatedAt || new Date().toISOString();
-        window._fbSyncState.lastUpdatedBy = data.updatedBy || 'Main Account';
-        window.applyRemoteState(data);
+        window._fbSyncState.lastUpdatedBy = maskSyncUser(data.updatedBy);
+        window.applyRemoteState(data, _currentAccountKey);
         setSyncStatus('Live Cloud', 'live');
         return true;
       }

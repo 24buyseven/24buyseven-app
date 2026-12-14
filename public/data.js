@@ -4,6 +4,18 @@ window.ERP_STORAGE_KEY = '24buyseven_erp_v2';
 window.MAIN_ADMIN_EMAIL = '24buyseven.official@gmail.com';
 window.FALLBACK_IMG = 'assets/app_icon_512x512.png';
 
+window.isMainOwnerEmail = function(email) {
+  return String(email || '').trim().toLowerCase() === window.MAIN_ADMIN_EMAIL;
+};
+window.safeDisplayEmail = function(email) {
+  return window.isMainOwnerEmail(email) ? '' : String(email || '');
+};
+window.getAccountKey = function(email) {
+  const norm = String(email || '').trim().toLowerCase();
+  if (!norm || window.isMainOwnerEmail(norm)) return 'main';
+  return 'acct_' + norm.replace(/[^a-z0-9]/g, '_');
+};
+
 window.ROLE_META = {
   admin: {
     label: 'Main Administrator',
@@ -72,7 +84,7 @@ window.createDefaultERPState = function() {
     settings: {
       businessName: '24BuySeven',
       tagline: 'Style & Essentials, Open 24/7 • See It Live. Love It Daily.',
-      adminEmail: '24buyseven.official@gmail.com',
+      adminEmail: '',
       phone: '+971 50 247 0000',
       address: 'Dubai Mall & Live Commerce Hub, Dubai, UAE',
       website: '24buyseven.com',
@@ -83,7 +95,7 @@ window.createDefaultERPState = function() {
       invoiceFooter: 'Thank you for shopping with 24BuySeven. Verified live & delivered fast.'
     },
     users: [
-      { id: 'USR-01', name: 'Main Owner', email: '24buyseven.official@gmail.com', phone: '+971502470000', role: 'admin', branchId: 'ALL', status: 'Active', verified: true, passwordHash: 'admin247' },
+      { id: 'USR-01', name: 'Main Owner', email: window.MAIN_ADMIN_EMAIL, phone: '+971502470000', role: 'admin', branchId: 'ALL', status: 'Active', verified: true, passwordHash: 'admin247' },
       { id: 'USR-02', name: 'Tariq Al Mansoor', email: 'tariq.mgr@24buyseven.com', phone: '+971502470002', role: 'branch_manager', branchId: 'BR-01', status: 'Active', verified: true, passwordHash: 'demo123' },
       { id: 'USR-03', name: 'Aisha Cashier', email: 'aisha.pos@24buyseven.com', phone: '+971502470003', role: 'cashier', branchId: 'BR-01', status: 'Active', verified: true, passwordHash: 'demo123' },
       { id: 'USR-04', name: 'Bilal Stock', email: 'bilal.inv@24buyseven.com', phone: '+971502470004', role: 'inventory_manager', branchId: 'BR-02', status: 'Active', verified: true, passwordHash: 'demo123' },
@@ -214,7 +226,7 @@ window.createDefaultERPState = function() {
     ],
     investors: [
       { id: 'INVST-01', name: 'Zayd Al Hashimi', contact: '+971 50 900 1122', email: 'zayd.investor@24buyseven.com', sharePct: 30, initialCapital: 15000, contributions: 2000, withdrawals: 1200, profitDistributed: 850, startDate: '2026-09-01' },
-      { id: 'INVST-02', name: 'Main Owner (Founder)', contact: '+971 50 247 0000', email: '24buyseven.official@gmail.com', sharePct: 70, initialCapital: 35000, contributions: 0, withdrawals: 0, profitDistributed: 1980, startDate: '2026-09-01' }
+      { id: 'INVST-02', name: 'Main Owner (Founder)', contact: '+971 50 247 0000', email: '', sharePct: 70, initialCapital: 35000, contributions: 0, withdrawals: 0, profitDistributed: 1980, startDate: '2026-09-01' }
     ],
     cashLedger: [
       { id: 'CSH-01', date: '2026-12-12 09:00', type: 'Contribution', amount: 2000, person: 'Zayd Al Hashimi', holder: 'Main Owner (Bank)', branchId: 'BR-02', note: 'Q4 inventory expansion capital' },
@@ -227,5 +239,56 @@ window.createDefaultERPState = function() {
       { id: 'LOG-02', time: '2026-12-11 18:22', user: 'Main Owner', role: 'admin', action: 'Recorded Online Sale INV-2012 (AED 210, COD Unpaid)' },
       { id: 'LOG-03', time: '2026-12-11 16:40', user: 'Aisha Cashier', role: 'cashier', action: 'Recorded Offline Sale INV-2011 (AED 140, Card Paid)' }
     ]
+  };
+};
+
+window.createAccountERPState = function(userObj) {
+  const owner = {
+    id: userObj.id || 'USR-01',
+    name: userObj.name || 'Store Owner',
+    email: userObj.email || '',
+    phone: userObj.phone || '',
+    role: 'admin',
+    branchId: 'ALL',
+    status: 'Active',
+    verified: true,
+    passwordHash: userObj.passwordHash || ''
+  };
+  return {
+    theme: 'dark',
+    activeNav: 'stock',
+    selectedBranchId: 'ALL',
+    currentUserId: owner.id,
+    accountKey: window.getAccountKey(owner.email),
+    settings: {
+      businessName: userObj.businessName || userObj.name || 'My Store',
+      tagline: 'POS, Stock & Profit Manager',
+      adminEmail: owner.email,
+      phone: owner.phone || '',
+      address: '',
+      website: '',
+      social: '',
+      currency: 'AED',
+      taxRate: 0,
+      logo: 'assets/app_icon_512x512.png',
+      invoiceFooter: 'Thank you for your business.'
+    },
+    users: [owner],
+    branches: [
+      { id: 'BR-01', name: 'Main Store', location: 'Primary', address: '', manager: owner.name, phone: owner.phone || '', cashBalance: 0 }
+    ],
+    suppliers: [],
+    customers: [
+      { id: 'CUS-01', name: 'Walk-in Customer', type: 'Retail', email: '-', phone: '-', address: 'Counter Sale', minOrderQty: 1 }
+    ],
+    products: [],
+    stockHistory: [],
+    stockTransfers: [],
+    sales: [],
+    purchases: [],
+    expenses: [],
+    investors: [],
+    cashLedger: [],
+    auditLogs: []
   };
 };

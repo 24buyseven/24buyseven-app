@@ -23,16 +23,6 @@ window._fbSyncState = {
 function setSyncStatus(label, mode = 'live') {
   window._fbSyncState.label = label;
   window._fbSyncState.mode = mode;
-  const d = document.getElementById('syncTextDesktop');
-  const m = document.getElementById('syncTextMobile');
-  const badge = document.getElementById('syncBadge');
-  if (d) d.textContent = label;
-  if (m) m.textContent = label;
-  if (badge) {
-    badge.classList.remove('sync-warn', 'sync-local');
-    if (mode === 'queued') badge.classList.add('sync-warn');
-    else if (mode === 'local') badge.classList.add('sync-local');
-  }
 }
 
 async function resolveFirebaseConfig() {

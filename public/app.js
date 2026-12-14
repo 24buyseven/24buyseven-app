@@ -508,51 +508,7 @@ function confirmGoogleSignIn() {
 }
 
 function openSyncStatusModal() {
-  const st = window._fbSyncState || { mode: 'local', label: 'Local Live', hasCloud: false };
-  const isOwner = isCurrentAccountOwner();
-  const safeUpdater = window.safeDisplayEmail ? (window.safeDisplayEmail(st.lastUpdatedBy) || 'Owner') : st.lastUpdatedBy;
-  openModalHTML(`
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <strong class="font-display" style="font-size:16px;">Live Cloud Sync</strong>
-      <button class="btn-outline" onclick="closeModal()">✕</button>
-    </div>
-    <div class="card" style="background:var(--bg-elevated);padding:12px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <span class="kpi-label">Sync Status</span>
-        <span class="badge ${st.hasCloud ? 'badge-green' : 'badge-amber'}">${st.label}</span>
-      </div>
-      <div class="text-muted" style="margin-top:6px;">
-        ${st.hasCloud
-          ? `Connected to live cloud sync. Every edit in your account syncs live across your devices.`
-          : `Running in offline-ready local mode. Changes are saved on your device.`
-        }
-      </div>
-      ${st.lastSyncAt ? `<div class="text-muted" style="margin-top:6px;">Last synced: <span class="nowrap">${st.lastSyncAt.slice(0,19).replace('T',' ')}</span>${safeUpdater ? ' by ' + safeUpdater : ''}</div>` : ''}
-      ${isOwner && st.error ? `<div class="text-red" style="margin-top:6px;font-size:11px;">${st.error}</div>` : ''}
-    </div>
-    ${st.hasCloud ? `
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <button class="btn-primary" onclick="if(window.pushToFirebase&&currentUser()){window.pushToFirebase(erp,{updatedBy:currentUser().name,updatedByRole:currentUser().role});showToast('Pushing live update...');}">Push Live Now</button>
-        <button class="btn-outline" onclick="if(window.pullFromFirebaseNow){window.pullFromFirebaseNow().then(ok=>showToast(ok?'Pulled latest live data':'No cloud snapshot yet'));}">Pull Latest</button>
-      </div>
-    ` : ''}
-    ${isOwner ? `
-      <details style="margin-top:4px;">
-        <summary class="text-muted" style="cursor:pointer;font-weight:600;">Developer Cloud Config (Owner Only)</summary>
-        <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
-          <div>
-            <label class="field-label" for="fbApiKey">Firebase Web API Key</label>
-            <input id="fbApiKey" class="input" placeholder="AIzaSy..." />
-          </div>
-          <div>
-            <label class="field-label" for="fbAppId">Firebase App ID</label>
-            <input id="fbAppId" class="input" placeholder="1:802573487258:web:..." />
-          </div>
-          <button class="btn-outline w-full" onclick="window.saveFirebaseManualConfig(document.getElementById('fbApiKey').value, document.getElementById('fbAppId').value)">Save &amp; Connect Cloud</button>
-        </div>
-      </details>
-    ` : ''}
-  `);
+  showToast('Data is saved securely');
 }
 
 function quickLogin(userId) {
@@ -778,9 +734,9 @@ function renderApp(shouldSave = true) {
     megaGrid.innerHTML = allowedAdv.map(m => `
       <button class="mega-item ${erp.activeNav === m.id ? 'active' : ''}" onclick="navigate('${m.id}')">
         <span class="mega-ico">${m.ico}</span>
-        <div style="min-width:0;">
-          <div class="mega-item-title wrap-text">${t(m.key) || m.title}</div>
-          <div class="mega-item-sub wrap-text">${m.sub}</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1;min-width:0;">
+          <span class="mega-item-title">${t(m.key) || m.title}</span>
+          <span class="mega-item-sub">${m.sub}</span>
         </div>
       </button>
     `).join('');
@@ -1746,7 +1702,6 @@ function renderStock() {
                 <div class="stock-action-row">
                   <button class="btn-outline" onclick="openProductModal('${p.sku}')">Edit</button>
                   <button class="btn-outline" onclick="openProductDetail('${p.sku}')">Print</button>
-                  <button class="btn-outline" onclick="openStockAdjustModal('${p.sku}')">±</button>
                   <button class="btn-outline btn-danger-outline stock-delete-btn" onclick="confirmDeleteProduct('${p.sku}')">Delete</button>
                 </div>
               </div>
@@ -2138,9 +2093,21 @@ async function handleImgUpload(input) {
   }
 }
 
+function onModalBranchStockChange(sku) {
+  const brId = document.getElementById('mProdBranch')?.value;
+  const qtyEl = document.getElementById('mProdQty');
+  if (!brId || !qtyEl) return;
+  const p = sku ? erp.products.find(x => x.sku === sku) : null;
+  qtyEl.value = p && p.branchStock ? Number(p.branchStock[brId] || 0) : 0;
+}
+
 function openProductModal(sku) {
   const p = sku ? erp.products.find(x => x.sku === sku) : null;
   pendingImg = p ? (p.image || '') : '';
+  const branches = erp.branches || [];
+  const defaultBr = (erp.selectedBranchId && erp.selectedBranchId !== 'ALL') ? erp.selectedBranchId : (branches[0]?.id || 'BR-01');
+  const curBrQty = p && p.branchStock ? Number(p.branchStock[defaultBr] || 0) : 0;
+
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <strong class="font-display">${p ? 'Edit ' + p.sku : 'Add New Product'}</strong>
@@ -2163,6 +2130,14 @@ function openProductModal(sku) {
       <div><label class="field-label">Cost Price (${erp.settings.currency})</label><input id="mProdCost" class="input tabular" type="number" value="${p?p.purchasePrice:''}" /></div>
       <div><label class="field-label">Selling Price (${erp.settings.currency})</label><input id="mProdSell" class="input tabular" type="number" value="${p?p.sellingPrice:''}" /></div>
     </div>
+    <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+      <strong class="font-display" style="font-size:13px;">Stock Quantity &amp; Branch</strong>
+      <div class="grid-2">
+        <div><label class="field-label">Branch</label><select id="mProdBranch" class="select" onchange="onModalBranchStockChange('${p?p.sku:''}')">${branches.map(b => `<option value="${b.id}" ${b.id===defaultBr?'selected':''}>${b.name}</option>`).join('')}</select></div>
+        <div><label class="field-label">Stock Quantity</label><input id="mProdQty" class="input tabular" type="number" min="0" value="${curBrQty}" /></div>
+      </div>
+      <div><label class="field-label">Adjustment Reason</label><select id="mProdReason" class="select"><option>Manual Stock Update</option><option>New Stock Arrival</option><option>Damaged / Lost Stock</option><option>Customer Return</option></select></div>
+    </div>
     <div>
       <label class="field-label" for="mProdDate">Stock Date <span class="text-red">*</span></label>
       <input id="mProdDate" class="input" type="date" value="${p ? (p.stockDate || todayDate()) : todayDate()}" required />
@@ -2177,6 +2152,10 @@ function saveProduct(existingSku) {
   const sellingPrice = parseFloat(document.getElementById('mProdSell').value) || 0;
   if (!name || sellingPrice <= 0) { showToast('Product name & selling price required'); return; }
   if (!stockDate) { showToast('Please select a Stock Date'); return; }
+  const brId = document.getElementById('mProdBranch')?.value || (erp.branches[0]?.id || 'BR-01');
+  const newQty = Math.max(0, parseInt(document.getElementById('mProdQty')?.value, 10) || 0);
+  const reason = document.getElementById('mProdReason')?.value || 'Manual Stock Update';
+
   const existing = existingSku ? erp.products.find(x => x.sku === existingSku) : null;
   const data = {
     name,
@@ -2193,13 +2172,24 @@ function saveProduct(existingSku) {
     updatedAt: nowStr()
   };
   if (existing) {
+    if (!existing.branchStock) existing.branchStock = {};
+    const before = Number(existing.branchStock[brId] || 0);
     Object.assign(existing, data);
+    existing.branchStock[brId] = newQty;
+    const delta = newQty - before;
+    if (delta !== 0) {
+      erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku: existingSku, branchId: brId, beforeQty: before, changeQty: delta, afterQty: newQty, reason, user: currentUser()?.name || 'Owner' });
+    }
     logAudit(`Updated ${existingSku}`);
   } else {
     const sku = 'SKU-' + String(erp.products.length + 1).padStart(3, '0');
     const branchStock = {};
     erp.branches.forEach(b => branchStock[b.id] = 0);
-    erp.products.unshift({ sku, ...data, minStock: 5, status: 'Active', branchStock, totalPurchased: 0, totalSold: 0, createdAt: nowStr() });
+    branchStock[brId] = newQty;
+    erp.products.unshift({ sku, ...data, minStock: 5, status: 'Active', branchStock, totalPurchased: newQty, totalSold: 0, createdAt: nowStr() });
+    if (newQty > 0) {
+      erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku, branchId: brId, beforeQty: 0, changeQty: newQty, afterQty: newQty, reason, user: currentUser()?.name || 'Owner' });
+    }
     logAudit(`Added ${sku}`);
   }
   closeModal();

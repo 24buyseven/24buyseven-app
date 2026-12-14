@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="styles.css?v=24" />
+  <link rel="stylesheet" href="styles.css?v=25" />
 </head>
 <body>
   <!-- Auth Gate (Empty inputs + Continue with Google) -->
@@ -54,21 +54,17 @@
         </div>
 
         <div class="drawer-controls">
-          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <button class="btn-outline" style="flex:1;min-height:34px;padding:4px 10px;font-size:12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="toggleAdvanceMenu(false); openProfileModal()">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn-outline" style="flex:1;min-height:36px;padding:4px 12px;font-size:12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;" onclick="toggleAdvanceMenu(false); openProfileModal()">
               <svg class="ico-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
               <span data-i18n="profile">Profile</span>
             </button>
-            <button type="button" class="sync-badge" id="syncBadge" onclick="toggleAdvanceMenu(false); openSyncStatusModal()" title="Cloud &amp; Offline Queue">
-              <span class="dot"></span>
-              <span id="syncTextDesktop">Live</span>
-            </button>
+            <button class="btn-outline" style="min-height:36px;padding:4px 12px;font-size:12px;" onclick="toggleTheme()" id="themeToggleBtn">Light</button>
           </div>
           <select id="globalBranchSelect" class="select" onchange="onBranchChange(this.value)" aria-label="Select Branch"></select>
-          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-            <select id="globalCurrencySelect" class="select" style="flex:1;min-width:80px;min-height:32px;padding:3px 8px;font-size:11px;" onchange="setGlobalCurrency(this.value)" aria-label="Global Currency"></select>
-            <select id="globalLangSelect" class="select" style="flex:1;min-width:90px;min-height:32px;padding:3px 8px;font-size:11px;" onchange="setGlobalLanguage(this.value)" aria-label="Language"></select>
-            <button class="btn-outline" style="min-height:32px;padding:4px 10px;" onclick="toggleTheme()" id="themeToggleBtn">Light</button>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <select id="globalCurrencySelect" class="select" style="min-height:34px;padding:4px 8px;font-size:12px;" onchange="setGlobalCurrency(this.value)" aria-label="Global Currency"></select>
+            <select id="globalLangSelect" class="select" style="min-height:34px;padding:4px 8px;font-size:12px;" onchange="setGlobalLanguage(this.value)" aria-label="Language"></select>
           </div>
         </div>
 
@@ -106,9 +102,9 @@
     <div id="modalBody" class="modal-dialog"></div>
   </div>
 
-  <script type="module" src="firebase-sync.js?v=24"></script>
-  <script src="data.js?v=24"></script>
-  <script src="modules.js?v=24"></script>
-  <script src="app.js?v=24"></script>
+  <script type="module" src="firebase-sync.js?v=25"></script>
+  <script src="data.js?v=25"></script>
+  <script src="modules.js?v=25"></script>
+  <script src="app.js?v=25"></script>
 </body>
 </html>

@@ -115,9 +115,88 @@ window.applyRemoteState = function(remote, key) {
 };
 
 // --- Helpers ---
+const CURRENCY_RATES = {
+  AED: 1,
+  USD: 0.2723,
+  EUR: 0.251,
+  GBP: 0.214,
+  SAR: 1.021,
+  INR: 22.9,
+  PKR: 75.8
+};
+
+const LANG_PACK = {
+  en: {
+    dir: 'ltr', menu: 'Menu', allNav: 'Navigation & Tools', profile: 'Profile',
+    add: 'Add', sales: 'Sales', stock: 'Stock', report: 'Report',
+    branches: 'Branches & Transfers', purchases: 'Purchases & Stock',
+    customers: 'Customers & Wholesale', investors: 'Investors & Cash',
+    marketing: 'Email Marketing', users: 'Users & Activity', settings: 'Brand & Settings'
+  },
+  ar: {
+    dir: 'rtl', menu: 'القائمة', allNav: 'التنقل والأدوات', profile: 'الملف',
+    add: 'إضافة', sales: 'المبيعات', stock: 'المخزون', report: 'التقارير',
+    branches: 'الفروع والتحويلات', purchases: 'المشتريات والمخزون',
+    customers: 'العملاء والجملة', investors: 'المستثمرون والنقد',
+    marketing: 'التسويق عبر البريد', users: 'المستخدمون والنشاط', settings: 'العلامة والإعدادات'
+  },
+  hi: {
+    dir: 'ltr', menu: 'मेनू', allNav: 'नेविगेशन और टूल्स', profile: 'प्रोफ़ाइल',
+    add: 'जोड़ें', sales: 'बिक्री', stock: 'स्टॉक', report: 'रिपोर्ट',
+    branches: 'शाखाएं और ट्रांसफर', purchases: 'खरीद और स्टॉक',
+    customers: 'ग्राहक और थोक', investors: 'निवेशक और नकद',
+    marketing: 'ईमेल मार्केटिंग', users: 'उपयोगकर्ता और गतिविधि', settings: 'ब्रांड और सेटिंग्स'
+  },
+  ur: {
+    dir: 'rtl', menu: 'مینو', allNav: 'نیویگیشن اور ٹولز', profile: 'پروفائل',
+    add: 'شامل کریں', sales: 'فروخت', stock: 'اسٹاک', report: 'رپورٹ',
+    branches: 'برانچز اور ٹرانسفر', purchases: 'خریداری اور اسٹاک',
+    customers: 'کسٹمرز اور ہول سیل', investors: 'سرمایہ کار اور نقد',
+    marketing: 'ای میل مارکیٹنگ', users: 'صارفین اور سرگرمی', settings: 'برانڈ اور سیٹنگز'
+  }
+};
+
+function currentLang() {
+  const l = (erp && erp.settings && erp.settings.language) || 'en';
+  return LANG_PACK[l] ? l : 'en';
+}
+function t(key) {
+  const l = currentLang();
+  return (LANG_PACK[l] && LANG_PACK[l][key]) || LANG_PACK.en[key] || key;
+}
+function applyLanguage() {
+  const l = currentLang();
+  const pack = LANG_PACK[l];
+  document.documentElement.setAttribute('dir', pack.dir || 'ltr');
+  document.documentElement.setAttribute('lang', l);
+  const menuLbl = document.querySelector('#advanceMenuBtn [data-i18n="menu"]');
+  if (menuLbl) menuLbl.textContent = pack.menu;
+  const navTitle = document.querySelector('#advanceMegaMenu [data-i18n="allNav"]');
+  if (navTitle) navTitle.textContent = pack.allNav;
+  ['add', 'sales', 'stock', 'report'].forEach(k => {
+    const el = document.querySelector(`#mob-${k} span:last-child`);
+    if (el) el.textContent = pack[k];
+  });
+}
+function setGlobalCurrency(cur) {
+  if (!erp.settings) erp.settings = {};
+  erp.settings.currency = CURRENCY_RATES[cur] ? cur : 'AED';
+  showToast(`Currency switched to ${erp.settings.currency}`);
+  renderApp(true);
+}
+function setGlobalLanguage(lang) {
+  if (!erp.settings) erp.settings = {};
+  erp.settings.language = LANG_PACK[lang] ? lang : 'en';
+  applyLanguage();
+  showToast('Language updated');
+  renderApp(true);
+}
+
 function fmt(n) {
   const cur = (erp.settings && erp.settings.currency) || 'AED';
-  return `${cur}\u00A0${Number(n || 0).toLocaleString('en-AE', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  const rate = CURRENCY_RATES[cur] || 1;
+  const converted = Number(n || 0) * rate;
+  return `${cur}\u00A0${converted.toLocaleString('en-AE', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
 function nowStr() {
   const d = new Date();
@@ -618,19 +697,24 @@ function logout() {
   renderApp(false);
 }
 
-// --- Advance Mega-Menu Items ---
+// --- Unified Hamburger Menu Items ---
 const ADVANCE_MODULES = [
-  { id: 'branches', ico: ico('store', 18), title: 'Branches & Transfers', sub: 'Multi-shop stock & transfers', roles: ['admin', 'branch_manager', 'inventory_manager'] },
-  { id: 'purchases', ico: ico('cart', 18), title: 'Purchases & Stock', sub: 'Supplier POs & payables', roles: ['admin', 'branch_manager', 'inventory_manager'] },
-  { id: 'customers', ico: ico('users', 18), title: 'Customers & Wholesale', sub: 'Retail & bulk accounts', roles: ['admin', 'branch_manager', 'cashier'] },
-  { id: 'investors', ico: ico('briefcase', 18), title: 'Investors & Cash', sub: 'Shareholders & custody', roles: ['admin'] },
-  { id: 'marketing', ico: ico('mail', 18), title: 'Email Marketing', sub: 'Subscribers & campaigns', roles: ['admin', 'branch_manager'] },
-  { id: 'users', ico: ico('shield', 18), title: 'Users & Activity', sub: 'Roles & audit trail', roles: ['admin'] },
-  { id: 'settings', ico: ico('settings', 18), title: 'Brand & Settings', sub: 'Logo, currency & info', roles: ['admin'] }
+  { id: 'stock', key: 'stock', ico: ico('box', 18), title: 'Stock', sub: 'Inventory & pricing', roles: ['admin', 'branch_manager', 'inventory_manager', 'cashier'] },
+  { id: 'add', key: 'add', ico: ico('camera', 18), title: 'Add Stock', sub: 'New items & edits', roles: ['admin', 'branch_manager', 'inventory_manager'] },
+  { id: 'sales', key: 'sales', ico: ico('cart', 18), title: 'Sales', sub: 'Orders & invoices', roles: ['admin', 'branch_manager', 'cashier'] },
+  { id: 'report', key: 'report', ico: ico('chart', 18), title: 'Report', sub: 'KPIs & calendars', roles: ['admin', 'branch_manager', 'cashier', 'inventory_manager'] },
+  { id: 'branches', key: 'branches', ico: ico('store', 18), title: 'Branches & Transfers', sub: 'Multi-shop stock & transfers', roles: ['admin', 'branch_manager', 'inventory_manager'] },
+  { id: 'purchases', key: 'purchases', ico: ico('cart', 18), title: 'Purchases & Stock', sub: 'Supplier POs & payables', roles: ['admin', 'branch_manager', 'inventory_manager'] },
+  { id: 'customers', key: 'customers', ico: ico('users', 18), title: 'Customers & Wholesale', sub: 'Retail & bulk accounts', roles: ['admin', 'branch_manager', 'cashier'] },
+  { id: 'investors', key: 'investors', ico: ico('briefcase', 18), title: 'Investors & Cash', sub: 'Shareholders & custody', roles: ['admin'] },
+  { id: 'marketing', key: 'marketing', ico: ico('mail', 18), title: 'Email Marketing', sub: 'Newsletter & subscribers', roles: ['admin', 'branch_manager'] },
+  { id: 'users', key: 'users', ico: ico('shield', 18), title: 'Users & Activity', sub: 'Roles & audit trail', roles: ['admin'] },
+  { id: 'settings', key: 'settings', ico: ico('settings', 18), title: 'Brand & Settings', sub: 'Logo, currency & info', roles: ['admin'] }
 ];
 
 function renderApp(shouldSave = true) {
   applyTheme();
+  applyLanguage();
   if (shouldSave) saveERP();
 
   const u = currentUser();
@@ -656,6 +740,19 @@ function renderApp(shouldSave = true) {
   const brName = erp.selectedBranchId === 'ALL' ? 'All Branches' : (erp.branches.find(b => b.id === erp.selectedBranchId)?.name || erp.selectedBranchId);
   document.getElementById('topbarChannelLabel').textContent = `${brName} • ${erp.settings.currency}`;
 
+  // Global Currency & Language Selectors inside Hamburger Menu
+  const curSel = document.getElementById('globalCurrencySelect');
+  if (curSel) {
+    const activeCur = (erp.settings && erp.settings.currency) || 'AED';
+    curSel.innerHTML = Object.keys(CURRENCY_RATES).map(c => `<option value="${c}" ${activeCur === c ? 'selected' : ''}>${c}</option>`).join('');
+  }
+  const langSel = document.getElementById('globalLangSelect');
+  if (langSel) {
+    const activeLang = currentLang();
+    const langLabels = { en: 'English', ar: 'العربية', hi: 'हिन्दी', ur: 'اردو' };
+    langSel.innerHTML = Object.keys(LANG_PACK).map(l => `<option value="${l}" ${activeLang === l ? 'selected' : ''}>${langLabels[l] || l}</option>`).join('');
+  }
+
   // Branch selector
   const branchSel = document.getElementById('globalBranchSelect');
   if (isPortal) {
@@ -668,7 +765,7 @@ function renderApp(shouldSave = true) {
       erp.branches.map(b => `<option value="${b.id}" ${erp.selectedBranchId === b.id ? 'selected' : ''}>${b.name}</option>`).join('');
   }
 
-  // Advance Mega Menu
+  // Unified Hamburger Menu
   const advBtn = document.getElementById('advanceMenuBtn');
   const allowedAdv = ADVANCE_MODULES.filter(m => m.roles.includes(u.role));
   if (advBtn) advBtn.classList.toggle('hidden', isPortal || allowedAdv.length === 0);
@@ -678,7 +775,7 @@ function renderApp(shouldSave = true) {
       <button class="mega-item ${erp.activeNav === m.id ? 'active' : ''}" onclick="navigate('${m.id}')">
         <span class="mega-ico">${m.ico}</span>
         <div style="min-width:0;">
-          <div class="mega-item-title wrap-text">${m.title}</div>
+          <div class="mega-item-title wrap-text">${t(m.key) || m.title}</div>
           <div class="mega-item-sub wrap-text">${m.sub}</div>
         </div>
       </button>
@@ -1178,9 +1275,15 @@ function renderAdd() {
         ` : ''}
       </div>
 
-      <div>
-        <label class="field-label" for="addItemQty">Quantity</label>
-        <input id="addItemQty" class="input tabular" type="number" min="0" value="${curQty}" />
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="addItemQty">Quantity</label>
+          <input id="addItemQty" class="input tabular" type="number" min="0" value="${curQty}" />
+        </div>
+        <div>
+          <label class="field-label" for="addItemDate">Stock Date <span class="text-red">*</span></label>
+          <input id="addItemDate" class="input" type="date" value="${editProd ? (editProd.stockDate || todayDate()) : todayDate()}" required />
+        </div>
       </div>
 
       <div class="grid-2">
@@ -1208,6 +1311,7 @@ function renderAdd() {
 
 function saveAddTabProduct(existingSku) {
   const name = (document.getElementById('addItemName').value || '').trim();
+  const stockDate = (document.getElementById('addItemDate')?.value || '').trim();
   const cost = parseFloat(document.getElementById('addItemCost').value) || 0;
   const sell = parseFloat(document.getElementById('addItemSell').value) || 0;
   const qty = parseInt(document.getElementById('addItemQty').value, 10) || 0;
@@ -1219,10 +1323,15 @@ function saveAddTabProduct(existingSku) {
     showToast('Enter Item Name and Selling Price');
     return;
   }
+  if (!stockDate) {
+    showToast('Please select a Stock Date');
+    return;
+  }
 
   if (existingSku) {
     const p = erp.products.find(x => x.sku === existingSku);
     p.name = name;
+    p.stockDate = stockDate;
     p.purchasePrice = cost;
     p.sellingPrice = sell;
     p.wholesalePrice = Math.round(sell * 0.75);
@@ -1230,7 +1339,7 @@ function saveAddTabProduct(existingSku) {
     if (pendingImg) p.image = pendingImg;
     p.branchStock[targetBranch] = qty;
     p.updatedAt = nowStr();
-    logAudit(`Updated ${existingSku}: ${name}`);
+    logAudit(`Updated ${existingSku}: ${name} (${stockDate})`);
     showToast(`${existingSku} updated`);
   } else {
     const sku = (document.getElementById('addItemId').value || '').trim() || ('SKU-' + String(erp.products.length + 1).padStart(3, '0'));
@@ -1249,6 +1358,7 @@ function saveAddTabProduct(existingSku) {
       purchasePrice: cost,
       sellingPrice: sell,
       wholesalePrice: Math.round(sell * 0.75),
+      stockDate,
       minStock: 5,
       status: 'Active',
       branchStock,
@@ -2015,17 +2125,24 @@ function openProductModal(sku) {
       <div><label class="field-label">Cost Price (${erp.settings.currency})</label><input id="mProdCost" class="input tabular" type="number" value="${p?p.purchasePrice:''}" /></div>
       <div><label class="field-label">Selling Price (${erp.settings.currency})</label><input id="mProdSell" class="input tabular" type="number" value="${p?p.sellingPrice:''}" /></div>
     </div>
+    <div>
+      <label class="field-label" for="mProdDate">Stock Date <span class="text-red">*</span></label>
+      <input id="mProdDate" class="input" type="date" value="${p ? (p.stockDate || todayDate()) : todayDate()}" required />
+    </div>
     <button class="btn-primary w-full" onclick="saveProduct('${p?p.sku:''}')">${p ? 'Update Product' : 'Save Product'}</button>
   `);
 }
 
 function saveProduct(existingSku) {
   const name = document.getElementById('mProdName').value.trim();
+  const stockDate = (document.getElementById('mProdDate')?.value || '').trim();
   const sellingPrice = parseFloat(document.getElementById('mProdSell').value) || 0;
   if (!name || sellingPrice <= 0) { showToast('Product name & selling price required'); return; }
+  if (!stockDate) { showToast('Please select a Stock Date'); return; }
   const existing = existingSku ? erp.products.find(x => x.sku === existingSku) : null;
   const data = {
     name,
+    stockDate,
     brand: existing ? (existing.brand || '247 Studio') : '247 Studio',
     barcode: document.getElementById('mProdBarcode').value.trim(),
     category: document.getElementById('mProdCat').value,
@@ -2283,40 +2400,47 @@ function renderMarketingRows(list) {
 }
 
 function renderMarketing() {
-  const list = getLocalMarketingList();
-  setTimeout(() => { refreshMarketingUI(); }, 40);
+  const isOwner = isCurrentAccountOwner();
+  const u = currentUser() || {};
+  const list = isOwner ? getLocalMarketingList() : [];
+  if (isOwner) setTimeout(() => { refreshMarketingUI(); }, 40);
+
   return `
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Email Marketing &amp; Subscriptions</h2>
-          <div class="text-muted">Auto-captures new sign-ups &amp; syncs with Google Contacts / Gmail</div>
+          <h2 class="card-title">${isOwner ? 'Email Marketing &amp; Subscriptions' : 'Email Updates Subscription'}</h2>
+          <div class="text-muted">${isOwner ? 'Auto-captures new sign-ups &amp; syncs with Google Contacts / Gmail (Owner Only)' : 'Subscribe to receive product updates, offers, and store announcements'}</div>
         </div>
-        <button class="btn-outline" onclick="refreshMarketingUI()">↻ Sync List</button>
+        ${isOwner ? `<button class="btn-outline" onclick="refreshMarketingUI()">↻ Sync List</button>` : ''}
       </div>
       <div class="grid-2" style="gap:8px;margin-bottom:8px;">
-        <div><label class="field-label">Subscriber Name</label><input id="mktSubName" class="input" placeholder="e.g. Sara Ahmed" /></div>
-        <div><label class="field-label">Email Address</label><input id="mktSubEmail" class="input" type="email" placeholder="customer@gmail.com" /></div>
+        <div><label class="field-label">Subscriber Name</label><input id="mktSubName" class="input" placeholder="e.g. Sara Ahmed" value="${!isOwner && u.name ? u.name : ''}" /></div>
+        <div><label class="field-label">Email Address</label><input id="mktSubEmail" class="input" type="email" placeholder="customer@gmail.com" value="${!isOwner && u.email ? u.email : ''}" /></div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn-primary" onclick="subscribeMarketingEmail()">Subscribe &amp; Save</button>
-        <button class="btn-outline" onclick="exportMarketingCSV()">Export Google Contacts CSV</button>
-        <button class="btn-outline" onclick="openGmailCampaign()">Compose in Gmail</button>
+        ${isOwner ? `
+          <button class="btn-outline" onclick="exportMarketingCSV()">Export Google Contacts CSV</button>
+          <button class="btn-outline" onclick="openGmailCampaign()">Compose in Gmail</button>
+        ` : ''}
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-header">
-        <h2 class="card-title">Mailing List (<span id="mktSubCount">${list.length}</span>)</h2>
-        <span class="badge badge-gold">Cloud Synced</span>
+    ${isOwner ? `
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Mailing List (<span id="mktSubCount">${list.length}</span>)</h2>
+          <span class="badge badge-gold">Owner Only</span>
+        </div>
+        <div id="mktSubList">${renderMarketingRows(list)}</div>
       </div>
-      <div id="mktSubList">${renderMarketingRows(list)}</div>
-    </div>
+    ` : ''}
   `;
 }
 
 async function refreshMarketingUI() {
-  if (!window.fetchMarketingSubscribers) return;
+  if (!isCurrentAccountOwner() || !window.fetchMarketingSubscribers) return;
   try {
     const list = await window.fetchMarketingSubscribers();
     const el = document.getElementById('mktSubList');
@@ -2339,13 +2463,16 @@ async function subscribeMarketingEmail() {
     mReg[sk] = { key: sk, email, name: name || email.split('@')[0], source: 'Manual Subscription', status: 'Subscribed', subscribedAt: now, updatedAt: now };
     localStorage.setItem('24buyseven_marketing_subs', JSON.stringify(mReg));
   }
-  if (document.getElementById('mktSubName')) document.getElementById('mktSubName').value = '';
-  if (document.getElementById('mktSubEmail')) document.getElementById('mktSubEmail').value = '';
-  showToast('Subscriber added to mailing list');
-  refreshMarketingUI();
+  if (isCurrentAccountOwner()) {
+    if (document.getElementById('mktSubName')) document.getElementById('mktSubName').value = '';
+    if (document.getElementById('mktSubEmail')) document.getElementById('mktSubEmail').value = '';
+    refreshMarketingUI();
+  }
+  showToast('Subscribed successfully');
 }
 
 function exportMarketingCSV() {
+  if (!isCurrentAccountOwner()) return;
   const list = getLocalMarketingList();
   if (!list.length) { showToast('No subscribers to export yet'); return; }
   const rows = [['Name', 'E-mail 1 - Value', 'Source', 'Status', 'Subscribed Date']];
@@ -2359,6 +2486,7 @@ function exportMarketingCSV() {
 }
 
 function openGmailCampaign() {
+  if (!isCurrentAccountOwner()) return;
   const list = getLocalMarketingList();
   if (!list.length) { showToast('No subscribers in mailing list yet'); return; }
   const bcc = encodeURIComponent(list.map(s => s.email).join(','));

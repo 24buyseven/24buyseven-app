@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="styles.css?v=17" />
+  <link rel="stylesheet" href="styles.css?v=18" />
 </head>
 <body>
   <!-- Auth Gate (Empty inputs + Continue with Google) -->
@@ -45,18 +45,21 @@
             <svg class="ico-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
             <span>Profile</span>
           </button>
-          <button class="btn-advance" id="advanceMenuBtn" onclick="toggleAdvanceMenu()">
-            <span>Advance</span> <span aria-hidden="true">▾</span>
+          <button class="btn-advance" id="advanceMenuBtn" onclick="toggleAdvanceMenu()" aria-label="Open Navigation Menu">
+            <svg class="ico-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+            <span data-i18n="menu">Menu</span>
           </button>
         </div>
       </div>
 
-      <!-- Advance Mega Menu Dropdown -->
-      <div id="advanceMegaMenu" class="mega-menu hidden" role="menu" aria-label="Advance ERP Modules">
+      <!-- Unified Sleek Hamburger Navigation Menu -->
+      <div id="advanceMegaMenu" class="mega-menu hidden" role="menu" aria-label="Navigation Menu">
         <div class="mega-menu-inner">
           <div class="mega-header">
-            <span class="mega-title font-display">Advance Business &amp; Accounting</span>
-            <div style="display:flex;gap:8px;align-items:center;">
+            <span class="mega-title font-display" data-i18n="allNav">Navigation &amp; Tools</span>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <select id="globalCurrencySelect" class="select" style="width:auto;min-height:32px;padding:3px 8px;font-size:11px;" onchange="setGlobalCurrency(this.value)" aria-label="Global Currency"></select>
+              <select id="globalLangSelect" class="select" style="width:auto;min-height:32px;padding:3px 8px;font-size:11px;" onchange="setGlobalLanguage(this.value)" aria-label="Language"></select>
               <button class="btn-outline" style="min-height:32px;padding:4px 10px;" onclick="toggleTheme()" id="themeToggleBtn">Light</button>
               <button class="btn-outline" style="min-height:32px;padding:4px 10px;" onclick="toggleAdvanceMenu(false)" aria-label="Close menu">✕</button>
             </div>
@@ -96,9 +99,9 @@
     <div id="modalBody" class="modal-dialog"></div>
   </div>
 
-  <script type="module" src="firebase-sync.js?v=17"></script>
-  <script src="data.js?v=17"></script>
-  <script src="modules.js?v=17"></script>
-  <script src="app.js?v=17"></script>
+  <script type="module" src="firebase-sync.js?v=18"></script>
+  <script src="data.js?v=18"></script>
+  <script src="modules.js?v=18"></script>
+  <script src="app.js?v=18"></script>
 </body>
 </html>

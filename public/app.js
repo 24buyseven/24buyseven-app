@@ -826,6 +826,9 @@ async function handleLogin() {
     ((a.email && a.email.toLowerCase() === id) || (a.phone && a.phone.toLowerCase() === id)) && a.passwordHash === pass
   );
   if (matched) {
+    if (window.firebaseEmailSignUp && matched.email && matched.email.includes('@') && pass.length >= 6) {
+      window.firebaseEmailSignUp(matched.email, pass).catch(() => {});
+    }
     recordAuthActivity('Sign In', matched, 'Email');
     activateAccountSession(matched.accountKey || window.getAccountKey(matched.email || matched.phone), matched);
     return;

@@ -62,7 +62,12 @@ let uiState = {
   salesFilter: 'ALL',   // ALL | Paid | Unpaid | Online | Offline
   custType: 'ALL',
   advanceOpen: false,
-  openPickerId: ''
+  openPickerId: '',
+  reportPeriod: 'all',
+  reportFrom: '',
+  reportTo: '',
+  reportCalMonth: '',
+  reportCalOpen: true
 };
 
 let _isApplyingRemote = false;
@@ -656,12 +661,168 @@ function renderApp(shouldSave = true) {
 // 4 CORE BUSINESSX SCREENS
 // ==========================================
 
-// 1. REPORT (KPI Bento Grid + Unpaid Banner + Daily Trends + Sales History)
+// 1. REPORT (Reporting Period + All Date Options + Interactive Calendar + Date-Filtered KPIs & History)
+function shiftDateStr(dateStr, daysDelta) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + daysDelta));
+  return dt.toISOString().slice(0, 10);
+}
+
+function getReportDateRange() {
+  const today = todayDate();
+  const [ty, tm] = today.split('-').map(Number);
+  const p = uiState.reportPeriod || 'all';
+  if (p === 'today') return { from: today, to: today, label: `Today (${today})` };
+  if (p === 'yesterday') {
+    const yest = shiftDateStr(today, -1);
+    return { from: yest, to: yest, label: `Yesterday (${yest})` };
+  }
+  if (p === '7d') {
+    const from = shiftDateStr(today, -6);
+    return { from, to: today, label: `Last 7 Days (${from} → ${today})` };
+  }
+  if (p === 'month') {
+    const from = `${ty}-${String(tm).padStart(2, '0')}-01`;
+    const lastD = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+    const to = `${ty}-${String(tm).padStart(2, '0')}-${String(lastD).padStart(2, '0')}`;
+    const mName = new Date(Date.UTC(ty, tm - 1, 1)).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    return { from, to, label: mName };
+  }
+  if (p === 'last_month') {
+    const pm = tm === 1 ? 12 : tm - 1;
+    const py = tm === 1 ? ty - 1 : ty;
+    const from = `${py}-${String(pm).padStart(2, '0')}-01`;
+    const lastD = new Date(Date.UTC(py, pm, 0)).getUTCDate();
+    const to = `${py}-${String(pm).padStart(2, '0')}-${String(lastD).padStart(2, '0')}`;
+    const mName = new Date(Date.UTC(py, pm - 1, 1)).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    return { from, to, label: mName };
+  }
+  if (p === 'year') {
+    return { from: `${ty}-01-01`, to: `${ty}-12-31`, label: `Year ${ty}` };
+  }
+  if (p === 'day' && uiState.reportFrom) {
+    return { from: uiState.reportFrom, to: uiState.reportFrom, label: `Date: ${uiState.reportFrom}` };
+  }
+  if (p === 'custom' && (uiState.reportFrom || uiState.reportTo)) {
+    const from = uiState.reportFrom || uiState.reportTo;
+    const to = uiState.reportTo || uiState.reportFrom;
+    return from <= to ? { from, to, label: `${from} → ${to}` } : { from: to, to: from, label: `${to} → ${from}` };
+  }
+  return { from: '', to: '', label: 'All Time' };
+}
+
+function setReportPreset(preset) {
+  uiState.reportPeriod = preset;
+  const rng = getReportDateRange();
+  uiState.reportFrom = rng.from;
+  uiState.reportTo = rng.to;
+  if (rng.from) uiState.reportCalMonth = rng.from.slice(0, 7);
+  renderApp(false);
+}
+
+function selectReportCalendarDay(dateStr) {
+  uiState.reportPeriod = 'day';
+  uiState.reportFrom = dateStr;
+  uiState.reportTo = dateStr;
+  uiState.reportCalMonth = dateStr.slice(0, 7);
+  renderApp(false);
+}
+
+function shiftReportCalMonth(delta) {
+  const base = uiState.reportCalMonth || todayDate().slice(0, 7);
+  const [y, m] = base.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + delta, 1));
+  uiState.reportCalMonth = dt.toISOString().slice(0, 7);
+  renderApp(false);
+}
+
+function selectReportMonth(ym) {
+  if (!ym) return;
+  const [y, m] = ym.split('-').map(Number);
+  const lastD = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  uiState.reportPeriod = 'custom';
+  uiState.reportFrom = `${ym}-01`;
+  uiState.reportTo = `${ym}-${String(lastD).padStart(2, '0')}`;
+  uiState.reportCalMonth = ym;
+  renderApp(false);
+}
+
+function renderReportCalendar(activeDaysSet, range) {
+  const today = todayDate();
+  const ym = uiState.reportCalMonth || (range.from ? range.from.slice(0, 7) : today.slice(0, 7));
+  const [y, m] = ym.split('-').map(Number);
+  const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const monthLabel = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+  let cells = '';
+  for (let i = 0; i < firstDow; i++) cells += '<div></div>';
+  for (let d = 1; d <= daysInMonth; d++) {
+    const ds = `${ym}-${String(d).padStart(2, '0')}`;
+    const isSel = (range.from && range.to && (ds === range.from || ds === range.to));
+    const inRange = (range.from && range.to && ds > range.from && ds < range.to);
+    const isToday = ds === today;
+    const hasData = activeDaysSet.has(ds);
+    cells += `
+      <button type="button" class="rep-cal-day ${isSel ? 'selected' : (inRange ? 'in-range' : '')} ${isToday ? 'is-today' : ''}" onclick="selectReportCalendarDay('${ds}')">
+        <span>${d}</span>
+        ${hasData ? '<span class="rep-cal-dot"></span>' : ''}
+      </button>
+    `;
+  }
+
+  return `
+    <div class="rep-cal-card">
+      <div class="grid-2" style="gap:8px;">
+        <div>
+          <label class="field-label" for="repFromDate">From Date</label>
+          <input id="repFromDate" class="input" type="date" value="${uiState.reportFrom || range.from || ''}" onchange="uiState.reportPeriod='custom'; uiState.reportFrom=this.value; if(this.value) uiState.reportCalMonth=this.value.slice(0,7); renderApp(false)" />
+        </div>
+        <div>
+          <label class="field-label" for="repToDate">To Date</label>
+          <input id="repToDate" class="input" type="date" value="${uiState.reportTo || range.to || ''}" onchange="uiState.reportPeriod='custom'; uiState.reportTo=this.value; renderApp(false)" />
+        </div>
+      </div>
+
+      <div>
+        <label class="field-label" for="repMonthJump">Pick Month / Year</label>
+        <input id="repMonthJump" class="input" type="month" value="${ym}" onchange="selectReportMonth(this.value)" />
+      </div>
+
+      <div class="rep-cal-head">
+        <button type="button" class="btn-outline" style="min-height:30px;padding:2px 10px;" onclick="shiftReportCalMonth(-1)">‹</button>
+        <strong class="font-display" style="font-size:13px;">${monthLabel}</strong>
+        <button type="button" class="btn-outline" style="min-height:30px;padding:2px 10px;" onclick="shiftReportCalMonth(1)">›</button>
+      </div>
+      <div class="rep-cal-weekdays">
+        <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+      </div>
+      <div class="rep-cal-grid">${cells}</div>
+    </div>
+  `;
+}
+
 function renderReport() {
   const brId = erp.selectedBranchId;
   const canProfit = roleMeta().canSeeProfit;
-  const sales = erp.sales.filter(s => brId === 'ALL' || s.branchId === brId);
-  const expenses = erp.expenses.filter(e => brId === 'ALL' || e.branchId === brId);
+  const range = getReportDateRange();
+  const inDateRange = (dateStr) => {
+    const d = String(dateStr || '').slice(0, 10);
+    if (!d) return !range.from;
+    if (range.from && d < range.from) return false;
+    if (range.to && d > range.to) return false;
+    return true;
+  };
+
+  const branchSales = erp.sales.filter(s => brId === 'ALL' || s.branchId === brId);
+  const branchExp = erp.expenses.filter(e => brId === 'ALL' || e.branchId === brId);
+
+  const activeDaysSet = new Set();
+  branchSales.forEach(s => { if (s.date) activeDaysSet.add(String(s.date).slice(0, 10)); });
+  branchExp.forEach(e => { if (e.date) activeDaysSet.add(String(e.date).slice(0, 10)); });
+
+  const sales = branchSales.filter(s => inDateRange(s.date));
+  const expenses = branchExp.filter(e => inDateRange(e.date));
 
   let totalSales = 0, totalCogs = 0, unpaidTotal = 0, unpaidCount = 0;
   sales.forEach(s => {
@@ -687,14 +848,36 @@ function renderReport() {
   const avgDay = days.length ? totalSales / days.length : 0;
   const maxVal = Math.max(100, ...days.map(d => Math.max(dayMap[d].sales, dayMap[d].profit)));
 
+  const presets = [
+    { id: 'all', label: 'All Time' },
+    { id: 'today', label: 'Today' },
+    { id: 'yesterday', label: 'Yesterday' },
+    { id: '7d', label: 'Last 7 Days' },
+    { id: 'month', label: 'This Month' },
+    { id: 'last_month', label: 'Last Month' },
+    { id: 'year', label: 'This Year' },
+    { id: 'custom', label: 'Custom' }
+  ];
+
   return `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
       <div>
         <div class="kpi-label">Reporting Period</div>
-        <div class="font-display" style="font-size:16px;font-weight:700;">December 2026</div>
+        <div class="font-display" style="font-size:16px;font-weight:700;">${range.label}</div>
       </div>
-      <button class="btn-outline" onclick="openExportModal()">↗ Export</button>
+      <div style="display:flex;gap:6px;">
+        <button class="btn-outline" onclick="uiState.reportCalOpen=!uiState.reportCalOpen; renderApp(false)">📅 ${uiState.reportCalOpen ? 'Hide Calendar' : 'Calendar'}</button>
+        <button class="btn-outline" onclick="openExportModal()">↗ Export</button>
+      </div>
     </div>
+
+    <div class="chip-row">
+      ${presets.map(pr => `
+        <button class="chip ${uiState.reportPeriod===pr.id || (pr.id==='custom' && uiState.reportPeriod==='day') ? 'active' : ''}" onclick="setReportPreset('${pr.id}')">${pr.label}</button>
+      `).join('')}
+    </div>
+
+    ${uiState.reportCalOpen ? renderReportCalendar(activeDaysSet, range) : ''}
 
     <div class="kpi-grid-2 kpi-grid-4">
       <div class="card">
@@ -739,21 +922,25 @@ function renderReport() {
           ${canProfit ? `<button class="seg-btn ${uiState.chartMode==='profit'?'active-gold':''}" style="min-height:30px;padding:4px 12px;font-size:12px;" onclick="uiState.chartMode='profit'; renderApp(false)">Profit</button>` : ''}
         </div>
       </div>
-      <div class="bar-chart">
-        ${days.map(d => {
-          const val = Math.max(0, uiState.chartMode === 'sales' ? dayMap[d].sales : dayMap[d].profit);
-          const pct = Math.max(10, Math.round((val / maxVal) * 100));
-          return `
-            <div class="bar-col">
-              <span class="text-muted tabular" style="font-size:10px;">${Math.round(val)}</span>
-              <div class="bar-fill" style="height:${pct}%;background:${uiState.chartMode==='sales'?'var(--gold)':'var(--green)'};"></div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-      <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px;" class="text-muted">
-        ${days.map(d => `<span style="flex:1;text-align:center;">${d.slice(5)}</span>`).join('')}
-      </div>
+      ${days.length === 0 ? `
+        <div class="text-muted" style="text-align:center;padding:24px 8px;">No sales recorded for this date period.</div>
+      ` : `
+        <div class="bar-chart">
+          ${days.map(d => {
+            const val = Math.max(0, uiState.chartMode === 'sales' ? dayMap[d].sales : dayMap[d].profit);
+            const pct = Math.max(10, Math.round((val / maxVal) * 100));
+            return `
+              <div class="bar-col">
+                <span class="text-muted tabular" style="font-size:10px;">${Math.round(val)}</span>
+                <div class="bar-fill" style="height:${pct}%;background:${uiState.chartMode==='sales'?'var(--gold)':'var(--green)'};"></div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px;" class="text-muted">
+          ${days.map(d => `<span style="flex:1;text-align:center;">${d.slice(5)}</span>`).join('')}
+        </div>
+      `}
     </div>
 
     <div class="card">
@@ -761,8 +948,10 @@ function renderReport() {
         <h2 class="card-title">Sales History</h2>
         <button class="btn-ghost" style="padding:2px 6px;font-size:12px;" onclick="navigate('sales')">Show all ›</button>
       </div>
-      ${days.slice().reverse().map(d => `
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);">
+      ${days.length === 0 ? `
+        <div class="text-muted" style="text-align:center;padding:16px 8px;">No sales in selected date range.</div>
+      ` : days.slice().reverse().map(d => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);cursor:pointer;" onclick="selectReportCalendarDay('${d}')">
           <div>
             <div style="font-weight:600;">${d}</div>
             <div class="text-muted">${dayMap[d].count} sales</div>
@@ -774,6 +963,24 @@ function renderReport() {
         </div>
       `).join('')}
     </div>
+
+    ${expenses.length > 0 ? `
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Expenses (${expenses.length})</h2>
+          <span class="text-red tabular" style="font-weight:700;">${fmt(totalExp)}</span>
+        </div>
+        ${expenses.map(e => `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);">
+            <div>
+              <div style="font-weight:600;font-size:13px;">${e.category}</div>
+              <div class="text-muted">${e.description} • ${String(e.date).slice(0, 10)}</div>
+            </div>
+            <div class="font-display tabular text-red" style="font-weight:700;">- ${fmt(e.amount)}</div>
+          </div>
+        `).join('')}
+      </div>
+    ` : ''}
   `;
 }
 

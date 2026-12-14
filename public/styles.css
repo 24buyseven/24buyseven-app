@@ -719,3 +719,73 @@ table.erp-table, .erp-table tbody, .erp-table tr, .erp-table td { display: block
   background: var(--gold-soft);
 }
 
+/* Reporting Period Calendar & Date Controls */
+.rep-cal-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rep-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rep-cal-weekdays,
+.rep-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.rep-cal-weekdays span {
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 2px 0;
+}
+.rep-cal-day {
+  min-height: 32px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  padding: 2px;
+}
+.rep-cal-day:hover { border-color: var(--gold); }
+.rep-cal-day.in-range {
+  background: var(--gold-soft);
+  border-color: rgba(230, 161, 34, 0.35);
+}
+.rep-cal-day.selected {
+  background: var(--gold);
+  color: var(--gold-text);
+  font-weight: 800;
+}
+.rep-cal-day.is-today {
+  border-color: var(--gold);
+}
+.rep-cal-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--green);
+  margin-top: 1px;
+}
+.rep-cal-day.selected .rep-cal-dot {
+  background: var(--gold-text);
+}
+
+

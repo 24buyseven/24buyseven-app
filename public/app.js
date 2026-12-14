@@ -273,7 +273,17 @@ function toggleTheme() {
 function toggleAdvanceMenu(force) {
   uiState.advanceOpen = typeof force === 'boolean' ? force : !uiState.advanceOpen;
   const menu = document.getElementById('advanceMegaMenu');
-  if (menu) menu.classList.toggle('hidden', !uiState.advanceOpen);
+  const backdrop = document.getElementById('drawerBackdrop');
+  if (backdrop) backdrop.classList.toggle('hidden', !uiState.advanceOpen);
+  if (menu) {
+    if (uiState.advanceOpen) {
+      menu.classList.remove('hidden');
+      requestAnimationFrame(() => menu.classList.add('open'));
+    } else {
+      menu.classList.remove('open');
+      setTimeout(() => { if (!uiState.advanceOpen) menu.classList.add('hidden'); }, 220);
+    }
+  }
 }
 function onBranchChange(val) {
   erp.selectedBranchId = val;
@@ -504,8 +514,7 @@ function confirmGoogleSignIn() {
 
 function openSyncStatusModal() {
   const st = window._fbSyncState || { mode: 'local', label: 'Local Live', hasCloud: false };
-  const u = currentUser();
-  const isAdmin = u && u.role === 'admin';
+  const isOwner = isCurrentAccountOwner();
   const safeUpdater = window.safeDisplayEmail ? (window.safeDisplayEmail(st.lastUpdatedBy) || 'Owner') : st.lastUpdatedBy;
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -520,11 +529,11 @@ function openSyncStatusModal() {
       <div class="text-muted" style="margin-top:6px;">
         ${st.hasCloud
           ? `Connected to live cloud sync. Every edit in your account syncs live across your devices.`
-          : `Running in Local Live mode. When deployed on Firebase Hosting, cloud sync connects automatically.`
+          : `Running in offline-ready local mode. Changes are saved on your device.`
         }
       </div>
       ${st.lastSyncAt ? `<div class="text-muted" style="margin-top:6px;">Last synced: <span class="nowrap">${st.lastSyncAt.slice(0,19).replace('T',' ')}</span>${safeUpdater ? ' by ' + safeUpdater : ''}</div>` : ''}
-      ${st.error ? `<div class="text-red" style="margin-top:6px;font-size:11px;">${st.error}</div>` : ''}
+      ${isOwner && st.error ? `<div class="text-red" style="margin-top:6px;font-size:11px;">${st.error}</div>` : ''}
     </div>
     ${st.hasCloud ? `
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
@@ -532,9 +541,9 @@ function openSyncStatusModal() {
         <button class="btn-outline" onclick="if(window.pullFromFirebaseNow){window.pullFromFirebaseNow().then(ok=>showToast(ok?'Pulled latest live data':'No cloud snapshot yet'));}">Pull Latest</button>
       </div>
     ` : ''}
-    ${isAdmin ? `
+    ${isOwner ? `
       <details style="margin-top:4px;">
-        <summary class="text-muted" style="cursor:pointer;font-weight:600;">Manual Firebase Web Config (for localhost / custom domain)</summary>
+        <summary class="text-muted" style="cursor:pointer;font-weight:600;">Developer Cloud Config (Owner Only)</summary>
         <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
           <div>
             <label class="field-label" for="fbApiKey">Firebase Web API Key</label>
@@ -1027,7 +1036,7 @@ function renderReport() {
       </div>
     </div>
 
-    <div class="chip-row">
+    <div class="rep-chip-row">
       ${presets.map(pr => `
         <button class="chip ${uiState.reportPeriod===pr.id || (pr.id==='custom' && uiState.reportPeriod==='day') ? 'active' : ''}" onclick="setReportPreset('${pr.id}')">${pr.label}</button>
       `).join('')}

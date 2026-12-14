@@ -768,7 +768,7 @@ window.renderUsersModule = function() {
       <div class="card-header">
         <div>
           <h2 class="card-title">User Accounts &amp; Role Permissions</h2>
-          <div class="text-muted">Main Administrator (${window.MAIN_ADMIN_EMAIL}) is protected</div>
+          <div class="text-muted">Main Administrator (Owner Account) is protected</div>
         </div>
         <button class="btn-primary" onclick="openAddUserModal()">+ Create User</button>
       </div>

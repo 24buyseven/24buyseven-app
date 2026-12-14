@@ -296,6 +296,9 @@ input[type="date"], input[type="month"] {
   -webkit-overflow-scrolling: touch;
   gap: 6px;
   padding-bottom: 4px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   scrollbar-width: none;
 }
 .rep-chip-row::-webkit-scrollbar { display: none; }

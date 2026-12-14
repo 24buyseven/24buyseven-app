@@ -107,7 +107,7 @@ window.firebaseReady = new Promise((resolve) => { _resolveFirebaseReady = resolv
 
 async function initFirebase() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => reg.update()).catch(() => {});
   }
 
   const config = await resolveFirebaseConfig();

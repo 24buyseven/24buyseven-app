@@ -1798,7 +1798,7 @@ function deleteProduct(sku) {
 // ==========================================
 function isCurrentAccountOwner() {
   const u = currentUser();
-  if (_activeAccountKey === 'main') return true;
+  if (window._activeAccountKey === 'main') return true;
   return Boolean(u && u.email && window.isMainOwnerEmail && window.isMainOwnerEmail(u.email));
 }
 

@@ -1671,7 +1671,7 @@ function renderStock() {
     if (uiState.prodStatus === 'In Stock' && !(qty > p.minStock)) return false;
     if (uiState.prodStatus === 'Low Stock' && !(qty > 0 && qty <= p.minStock)) return false;
     if (uiState.prodStatus === 'Out of Stock' && qty > 0) return false;
-    if (q && !(p.name + p.sku + p.brand + (p.barcode || '')).toLowerCase().includes(q)) return false;
+    if (q && !(p.name + p.sku + p.brand + (p.barcode || '') + (p.stockDate || '') + (p.createdAt || '')).toLowerCase().includes(q)) return false;
     return true;
   });
 
@@ -1688,7 +1688,7 @@ function renderStock() {
     <div class="grid-2">
       <div>
         <label class="field-label" for="stockSearch">Search Stock</label>
-        <input id="stockSearch" class="input" placeholder="Search by name, SKU, or barcode..." value="${uiState.prodSearch}" oninput="uiState.prodSearch=this.value; renderApp(false)" />
+        <input id="stockSearch" class="input" placeholder="Search name, SKU, barcode, or date (YYYY-MM-DD)..." value="${uiState.prodSearch}" oninput="uiState.prodSearch=this.value; renderApp(false)" />
       </div>
       <div>
         <label class="field-label" for="stockCat">Filter by Category</label>
@@ -1822,16 +1822,23 @@ function openProfileModal() {
     } catch (e) {}
   }
 
+  const shopKey = window._activeAccountKey || 'main';
+  const shareUrl = `${location.origin}/?shop=${encodeURIComponent(shopKey)}`;
+
   openModalHTML(`
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <strong class="font-display" style="font-size:16px;">Profile &amp; Account</strong>
       <button class="btn-outline" onclick="closeModal()">✕</button>
     </div>
     <div style="display:flex;align-items:center;gap:12px;">
-      <img src="${sanitizeImgSrc(erp.settings.logo)}" class="bx-avatar" style="width:48px;height:48px;" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
+      <img id="profAvatarPrev" src="${sanitizeImgSrc(erp.settings.logo)}" class="bx-avatar" style="width:52px;height:52px;" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
       <div style="min-width:0;flex:1;">
         <div class="font-display wrap-text" style="font-weight:700;font-size:16px;">${erp.settings.businessName}</div>
         <div class="text-muted wrap-text">${u.name}${safeEmail ? ' • ' + safeEmail : ''}</div>
+        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+          <label class="btn-outline" style="min-height:26px;padding:2px 8px;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">${ico('camera', 12)} Camera<input type="file" accept="image/*" capture="environment" onchange="handleProfileAvatarUpload(this)" style="display:none;" /></label>
+          <label class="btn-outline" style="min-height:26px;padding:2px 8px;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">${ico('gallery', 12)} Avatar<input type="file" accept="image/*" onchange="handleProfileAvatarUpload(this)" style="display:none;" /></label>
+        </div>
       </div>
     </div>
     <div class="grid-2">
@@ -1841,6 +1848,13 @@ function openProfileModal() {
     <div>
       <label class="field-label">Sign-up Email</label>
       <input class="input" value="${displayEmail}" readonly />
+    </div>
+    <div>
+      <label class="field-label">Shareable Shop Link</label>
+      <div style="display:flex;gap:6px;">
+        <input id="profShopLink" class="input" value="${shareUrl}" readonly style="font-size:11px;" />
+        <button type="button" class="btn-outline" style="white-space:nowrap;" onclick="copyShopLink()">Copy Link</button>
+      </div>
     </div>
     <button class="btn-primary w-full" onclick="saveProfileModal()">Save Profile</button>
     <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
@@ -2567,5 +2581,48 @@ function openModalHTML(html) {
 function closeModal() {
   document.getElementById('modalBackdrop').classList.add('hidden');
 }
+
+async function handleProfileAvatarUpload(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  try {
+    const optimized = await compressImageFile(file, { maxDim: 256, targetKB: 30 });
+    erp.settings.logo = optimized;
+    const prev = document.getElementById('profAvatarPrev');
+    if (prev) prev.src = optimized;
+    const topLogo = document.getElementById('topbarLogo');
+    if (topLogo) topLogo.src = optimized;
+    saveERP();
+    showToast('Profile avatar updated');
+  } catch (e) {
+    showToast('Could not process avatar image');
+  } finally {
+    input.value = '';
+  }
+}
+
+function copyShopLink() {
+  const el = document.getElementById('profShopLink');
+  if (!el) return;
+  const val = el.value;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(val).then(() => showToast('Shop link copied!')).catch(() => {
+      el.select();
+      document.execCommand('copy');
+      showToast('Shop link copied!');
+    });
+  } else {
+    el.select();
+    document.execCommand('copy');
+    showToast('Shop link copied!');
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const el = e && e.target;
+  if (el && el.tagName === 'INPUT' && (el.type === 'date' || el.type === 'month') && typeof el.showPicker === 'function') {
+    try { el.showPicker(); } catch (_) {}
+  }
+});
 
 document.addEventListener('DOMContentLoaded', () => renderApp(false));

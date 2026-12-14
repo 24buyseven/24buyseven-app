@@ -67,7 +67,7 @@ let uiState = {
   reportFrom: '',
   reportTo: '',
   reportCalMonth: '',
-  reportCalOpen: true
+  reportCalOpen: false
 };
 
 let _isApplyingRemote = false;
@@ -276,13 +276,8 @@ function toggleAdvanceMenu(force) {
   const backdrop = document.getElementById('drawerBackdrop');
   if (backdrop) backdrop.classList.toggle('hidden', !uiState.advanceOpen);
   if (menu) {
-    if (uiState.advanceOpen) {
-      menu.classList.remove('hidden');
-      requestAnimationFrame(() => menu.classList.add('open'));
-    } else {
-      menu.classList.remove('open');
-      setTimeout(() => { if (!uiState.advanceOpen) menu.classList.add('hidden'); }, 220);
-    }
+    menu.classList.remove('hidden');
+    menu.classList.toggle('open', uiState.advanceOpen);
   }
 }
 function onBranchChange(val) {
@@ -820,6 +815,7 @@ function renderApp(shouldSave = true) {
     case 'portal_investor': c.innerHTML = window.renderInvestorPortal(); break;
     default: c.innerHTML = renderReport();
   }
+  enhanceSearchableSelects();
 }
 
 // ==========================================
@@ -1169,12 +1165,14 @@ function renderProductPicker(opts) {
         <span style="font-size:11px;color:var(--text-muted);flex-shrink:0;">▾</span>
       </button>
       ${isOpen ? `
-        <div class="prod-picker-menu">
+        <div class="prod-picker-menu" onclick="event.stopPropagation()">
+          <input class="input prod-picker-search" placeholder="Search item, SKU, or date..." oninput="filterPickerOptions(this)" onclick="event.stopPropagation()" autofocus />
           ${products.map(p => {
             const sub = showStock ? `${getProductStock(p, branchId)} left` : (showPrice ? fmt(p.sellingPrice) : '');
+            const searchMeta = `${p.sku} ${p.name} ${p.barcode || ''} ${p.stockDate || ''}`.toLowerCase();
             return `
-              <button type="button" class="prod-picker-opt ${p.sku === sel.sku ? 'selected' : ''}" onclick="event.stopPropagation(); ${onSelectFn}('${id}', '${p.sku}')">
-                <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="prod-picker-thumb" loading="lazy" />
+              <button type="button" class="prod-picker-opt ${p.sku === sel.sku ? 'selected' : ''}" data-search="${searchMeta.replace(/"/g, '&quot;')}" onclick="event.stopPropagation(); ${onSelectFn}('${id}', '${p.sku}')">
+                <img src="${sanitizeImgSrc(p.image)}" alt="${p.name}" class="prod-picker-thumb" loading="lazy" onerror="this.onerror=null;this.src=window.FALLBACK_IMG;" />
                 <span class="prod-picker-text">${p.sku} • ${p.name}</span>
                 ${sub ? `<span class="prod-picker-sub">${sub}</span>` : ''}
               </button>
@@ -1184,6 +1182,16 @@ function renderProductPicker(opts) {
       ` : ''}
     </div>
   `;
+}
+
+function filterPickerOptions(input) {
+  const q = String(input.value || '').trim().toLowerCase();
+  const menu = input.closest('.prod-picker-menu');
+  if (!menu) return;
+  menu.querySelectorAll('.prod-picker-opt').forEach(btn => {
+    const txt = (btn.getAttribute('data-search') || btn.textContent || '').toLowerCase();
+    btn.style.display = (!q || txt.includes(q)) ? '' : 'none';
+  });
 }
 
 function toggleProductPicker(id) {
@@ -2589,10 +2597,88 @@ function confirmTransfer(id) {
   renderApp(true);
 }
 
-// --- Modal Helpers ---
+// --- Modal Helpers & Searchable Selects ---
+function enhanceSearchableSelects(root = document) {
+  root.querySelectorAll('select.select').forEach(sel => {
+    const next = sel.nextElementSibling;
+    if (next && next.classList.contains('ss-wrap')) next.remove();
+    if (sel.classList.contains('hidden') || sel.disabled || !sel.options.length) {
+      sel.style.display = '';
+      return;
+    }
+    sel.style.display = 'none';
+    const wrap = document.createElement('div');
+    wrap.className = 'prod-picker ss-wrap';
+    wrap.style.cssText = sel.style.cssText;
+    wrap.style.display = '';
+    wrap.style.padding = '0';
+    wrap.style.border = 'none';
+    wrap.style.background = 'none';
+
+    const curOpt = sel.options[sel.selectedIndex] || sel.options[0];
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'prod-picker-trigger';
+    trigger.style.minHeight = sel.style.minHeight || '38px';
+    trigger.style.padding = '6px 10px';
+    trigger.innerHTML = `<span class="prod-picker-text">${curOpt ? curOpt.text : ''}</span><span style="font-size:11px;color:var(--text-muted);flex-shrink:0;">▾</span>`;
+
+    const menu = document.createElement('div');
+    menu.className = 'prod-picker-menu hidden';
+
+    const search = document.createElement('input');
+    search.className = 'input prod-picker-search';
+    search.placeholder = 'Search...';
+    search.addEventListener('click', ev => ev.stopPropagation());
+    search.addEventListener('input', () => {
+      const q = search.value.trim().toLowerCase();
+      menu.querySelectorAll('.prod-picker-opt').forEach(btn => {
+        btn.style.display = (!q || btn.textContent.toLowerCase().includes(q)) ? '' : 'none';
+      });
+    });
+    menu.appendChild(search);
+
+    Array.from(sel.options).forEach(opt => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `prod-picker-opt ${opt.value === sel.value ? 'selected' : ''}`;
+      btn.textContent = opt.text;
+      btn.addEventListener('click', ev => {
+        ev.stopPropagation();
+        sel.value = opt.value;
+        trigger.querySelector('.prod-picker-text').textContent = opt.text;
+        menu.classList.add('hidden');
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      menu.appendChild(btn);
+    });
+
+    trigger.addEventListener('click', ev => {
+      ev.stopPropagation();
+      const wasHidden = menu.classList.contains('hidden');
+      document.querySelectorAll('.ss-wrap .prod-picker-menu').forEach(m => m.classList.add('hidden'));
+      if (wasHidden) {
+        menu.classList.remove('hidden');
+        search.value = '';
+        menu.querySelectorAll('.prod-picker-opt').forEach(b => b.style.display = '');
+        setTimeout(() => search.focus(), 10);
+      }
+    });
+
+    wrap.appendChild(trigger);
+    wrap.appendChild(menu);
+    sel.parentNode.insertBefore(wrap, sel.nextSibling);
+  });
+}
+
+document.addEventListener('click', () => {
+  document.querySelectorAll('.ss-wrap .prod-picker-menu').forEach(m => m.classList.add('hidden'));
+});
+
 function openModalHTML(html) {
   document.getElementById('modalBackdrop').classList.remove('hidden');
   document.getElementById('modalBody').innerHTML = html;
+  enhanceSearchableSelects(document.getElementById('modalBody'));
 }
 function closeModal() {
   document.getElementById('modalBackdrop').classList.add('hidden');

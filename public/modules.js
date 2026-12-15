@@ -212,9 +212,11 @@ function openPrintableInvoice(saleId) {
   const br = erp.branches.find(b => b.id === s.branchId);
   const st = erp.settings;
   openModalHTML(`
-    <div style="display:flex;justify-content:space-between;align-items:center;" class="no-print">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;" class="no-print">
       <strong class="font-display">Invoice ${s.id}</strong>
-      <div style="display:flex;gap:8px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${s.status !== 'Refunded' ? `<button class="btn-outline" onclick="confirmRefundSale('${s.id}')">Refund</button>` : `<span class="badge badge-red">Refunded</span>`}
+        <button class="btn-outline btn-danger-outline" onclick="confirmDeleteSale('${s.id}')">Delete</button>
         <button class="btn-primary" onclick="window.print()">Print / Save PDF</button>
         <button class="btn-outline" onclick="closeModal()">Close</button>
       </div>

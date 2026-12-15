@@ -107,8 +107,15 @@ window.applyRemoteState = function(remote, key) {
         if (window.isMainOwnerEmail && window.isMainOwnerEmail(inv.email)) inv.email = '';
       });
     }
+    if (erp.selectedBranchId && erp.selectedBranchId !== 'ALL' && !(erp.branches || []).some(b => b.id === erp.selectedBranchId)) {
+      erp.selectedBranchId = 'ALL';
+    }
+    if (uiState.saleSelectedSku && !(erp.products || []).some(p => p.sku === uiState.saleSelectedSku)) {
+      uiState.saleSelectedSku = erp.products[0]?.sku || '';
+    }
     try { localStorage.setItem(storageKeyForAccount(window._activeAccountKey), JSON.stringify(erp)); } catch (e) {}
     renderApp(false);
+    if (typeof updateSyncBadges === 'function') updateSyncBadges();
   } finally {
     _isApplyingRemote = false;
   }
@@ -914,8 +921,60 @@ async function handleReset() {
   }
 }
 
+function renderActiveSessionsRows(sessions = []) {
+  const list = Array.isArray(sessions) && sessions.length ? sessions : [{
+    userName: currentUser()?.name || 'Current User',
+    userRole: currentUser()?.role || 'admin',
+    deviceLabel: 'This Device',
+    isCurrent: true,
+    lastSeenAt: new Date().toISOString()
+  }];
+  return list.map(s => `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;">
+      <div style="min-width:0;flex:1;">
+        <div style="font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span>${s.userName || 'User'}</span>
+          ${s.isCurrent ? '<span class="badge badge-gold">This Device</span>' : '<span class="badge">Active</span>'}
+        </div>
+        <div class="text-muted" style="font-size:11px;">${s.deviceLabel || 'Web Session'} • ${s.userRole || 'member'}</div>
+      </div>
+      <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#10b981;font-weight:600;">
+        <span style="width:6px;height:6px;border-radius:50%;background:#10b981;display:inline-block;"></span>Online
+      </span>
+    </div>
+  `).join('');
+}
+
+function updateSyncBadges(syncState = window._fbSyncState, sessions = window._activeSessions) {
+  const st = syncState || { mode: 'local', label: 'Local Live' };
+  const activeCount = Math.max(1, Array.isArray(sessions) ? sessions.length : 1);
+  const isLive = st.mode === 'live';
+  const isQueued = st.mode === 'queued';
+  const dotColor = isLive ? '#10b981' : (isQueued ? '#f59e0b' : '#94a3b8');
+  const labelText = st.label === 'Offline Queued' ? 'Sync Pending' : (st.label || 'Live Sync');
+  const drawerEl = document.getElementById('drawerSyncStatus');
+  if (drawerEl) {
+    drawerEl.innerHTML = `
+      <span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;">
+        <span style="width:7px;height:7px;border-radius:50%;background:${dotColor};display:inline-block;"></span>${labelText}
+      </span>
+      <span class="text-muted" style="font-size:11px;">${activeCount} active ${activeCount === 1 ? 'session' : 'sessions'}</span>
+    `;
+  }
+  const profEl = document.getElementById('profileActiveSessions');
+  if (profEl) {
+    profEl.innerHTML = renderActiveSessionsRows(sessions);
+  }
+  const profCountEl = document.getElementById('profileActiveCount');
+  if (profCountEl) {
+    profCountEl.textContent = `${activeCount} online`;
+  }
+}
+window.onSyncStateChange = updateSyncBadges;
+
 function logout() {
   toggleAdvanceMenu(false);
+  if (window.clearSessionPresence) window.clearSessionPresence();
   localStorage.removeItem(ACTIVE_ACCOUNT_KEY);
   window._activeAccountKey = '';
   erp = window.createAccountERPState({ id: null, name: 'Guest', email: '' });
@@ -1043,6 +1102,7 @@ function renderApp(shouldSave = true) {
     default: c.innerHTML = renderReport();
   }
   enhanceSearchableSelects();
+  updateSyncBadges();
   if (activeId) {
     const nextEl = document.getElementById(activeId);
     if (nextEl && typeof nextEl.focus === 'function') {
@@ -2449,6 +2509,15 @@ function openProfileModal() {
         <div><label class="field-label">Confirm Password</label><input id="profConfirmPass" class="input" type="password" placeholder="Repeat password" required /></div>
       </div>
       <button class="btn-outline w-full" onclick="changeProfilePassword()">Update Password</button>
+    </div>
+    <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:6px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong class="font-display" style="font-size:13px;">Active Sessions (Live)</strong>
+        <span id="profileActiveCount" class="badge">${Math.max(1, (window._activeSessions || []).length)} online</span>
+      </div>
+      <div id="profileActiveSessions" style="max-height:140px;overflow-y:auto;padding-right:4px;">
+        ${renderActiveSessionsRows(window._activeSessions)}
+      </div>
     </div>
     ${isOwner ? `
       <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:6px;">

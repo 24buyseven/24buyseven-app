@@ -19,10 +19,41 @@ window._fbSyncState = {
   hasCloud: false,
   error: ''
 };
+window._activeSessions = [];
+
+function getClientSessionId() {
+  try {
+    let sid = sessionStorage.getItem('24buyseven_session_id');
+    if (!sid) {
+      sid = 'SES-' + Math.random().toString(36).slice(2, 8) + '-' + Date.now().toString(36);
+      sessionStorage.setItem('24buyseven_session_id', sid);
+    }
+    return sid;
+  } catch (e) {
+    return 'SES-' + Date.now().toString(36);
+  }
+}
+
+function getClientDeviceLabel() {
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'Mobile • iOS';
+  if (/Android/i.test(ua)) return 'Mobile • Android';
+  if (/Mobile/i.test(ua)) return 'Mobile Browser';
+  if (/Mac/i.test(ua)) return 'Desktop • Mac';
+  if (/Win/i.test(ua)) return 'Desktop • Windows';
+  return 'Desktop • Web';
+}
+
+function notifySyncUI() {
+  if (typeof window.onSyncStateChange === 'function') {
+    try { window.onSyncStateChange(window._fbSyncState, window._activeSessions || []); } catch (e) {}
+  }
+}
 
 function setSyncStatus(label, mode = 'live') {
   window._fbSyncState.label = label;
   window._fbSyncState.mode = mode;
+  notifySyncUI();
 }
 
 async function resolveFirebaseConfig() {
@@ -80,6 +111,9 @@ let _db = null;
 let _dbRef = null;
 let _currentAccountKey = 'main';
 let _unsubSnapshot = null;
+let _unsubPresence = null;
+let _unsubRegistry = null;
+let _presenceTimer = null;
 let _docFn = null;
 let _setDocFn = null;
 let _getDocFn = null;
@@ -168,6 +202,36 @@ async function initFirebase() {
       try { await signOut(_authInstance); } catch (e) {}
     };
 
+    window.updateSessionPresence = async (status = 'online') => {
+      if (!_db || !_docFn || !_setDocFn || !_currentAccountKey) return;
+      const sid = getClientSessionId();
+      const u = (typeof window.currentUser === 'function') ? window.currentUser() : null;
+      if (!u && status === 'online') return;
+      const presRef = _docFn(_db, 'shops', `_presence_${_currentAccountKey}`);
+      const now = new Date().toISOString();
+      const entry = {
+        sessionId: sid,
+        userName: u ? (u.name || 'User') : 'Session',
+        userRole: u ? (u.role || 'admin') : 'admin',
+        deviceLabel: getClientDeviceLabel(),
+        status,
+        lastSeenAt: now
+      };
+      try {
+        await _setDocFn(presRef, { sessions: { [sid]: entry }, updatedAt: now }, { merge: true });
+      } catch (e) {}
+    };
+
+    window.clearSessionPresence = async () => {
+      clearInterval(_presenceTimer);
+      _presenceTimer = null;
+      if (_unsubPresence) { try { _unsubPresence(); } catch (e) {} _unsubPresence = null; }
+      if (_unsubRegistry) { try { _unsubRegistry(); } catch (e) {} _unsubRegistry = null; }
+      await window.updateSessionPresence('offline');
+      window._activeSessions = [];
+      notifySyncUI();
+    };
+
     window.bindAccountFirebaseSync = (accountKey) => {
       if (!_db || !_docFn || !_onSnapshotFn) return;
       const key = (accountKey || 'main').trim() || 'main';
@@ -176,10 +240,21 @@ async function initFirebase() {
         try { _unsubSnapshot(); } catch (e) {}
         _unsubSnapshot = null;
       }
+      if (_unsubPresence) {
+        try { _unsubPresence(); } catch (e) {}
+        _unsubPresence = null;
+      }
+      if (_unsubRegistry) {
+        try { _unsubRegistry(); } catch (e) {}
+        _unsubRegistry = null;
+      }
+      clearInterval(_presenceTimer);
+
       _currentAccountKey = key;
       _dbRef = _docFn(_db, 'shops', key);
       _unsubSnapshot = _onSnapshotFn(_dbRef, (snap) => {
         if (!snap.exists()) return;
+        if (snap.metadata && snap.metadata.hasPendingWrites) return;
         const data = snap.data();
         if (data.updatedAt && data.updatedAt === _lastPushIso) return;
         window._fbSyncState.lastSyncAt = data.updatedAt || new Date().toISOString();
@@ -192,7 +267,66 @@ async function initFirebase() {
         window._fbSyncState.error = err && err.message ? err.message : 'Sync listener error';
         setSyncStatus('Offline Queued', 'queued');
       });
+
+      // Live concurrent session presence listener
+      const sid = getClientSessionId();
+      const presRef = _docFn(_db, 'shops', `_presence_${key}`);
+      _unsubPresence = _onSnapshotFn(presRef, (snap) => {
+        const sessionsObj = (snap.exists() && snap.data().sessions) ? snap.data().sessions : {};
+        const cutoff = Date.now() - 90000;
+        const active = Object.values(sessionsObj).filter(s => {
+          if (!s || s.status === 'offline') return false;
+          const ts = Date.parse(s.lastSeenAt || '');
+          return !Number.isNaN(ts) && ts >= cutoff;
+        }).map(s => ({
+          ...s,
+          isCurrent: s.sessionId === sid
+        })).sort((a, b) => (b.isCurrent ? 1 : 0) - (a.isCurrent ? 1 : 0) || String(b.lastSeenAt || '').localeCompare(String(a.lastSeenAt || '')));
+        window._activeSessions = active;
+        notifySyncUI();
+      }, () => {});
+
+      window.updateSessionPresence('online');
+      _presenceTimer = setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          window.updateSessionPresence('online');
+        }
+      }, 25000);
+
+      // Live user registry listener for owner real-time tracking
+      if (typeof window.isCurrentAccountOwner === 'function' && window.isCurrentAccountOwner()) {
+        const regRef = _docFn(_db, 'shops', '_user_registry');
+        _unsubRegistry = _onSnapshotFn(regRef, (snap) => {
+          if (!snap.exists() || !snap.data().users) return;
+          try {
+            const localReg = JSON.parse(localStorage.getItem('24buyseven_user_registry') || '{}');
+            const merged = { ...localReg, ...snap.data().users };
+            localStorage.setItem('24buyseven_user_registry', JSON.stringify(merged));
+            const listEl = document.getElementById('ownerRegUsersList');
+            if (listEl && typeof window.renderRegisteredUsersRows === 'function') {
+              const sorted = Object.values(merged).sort((a, b) => String(b.lastSignInAt || '').localeCompare(String(a.lastSignInAt || '')));
+              listEl.innerHTML = window.renderRegisteredUsersRows(sorted);
+            }
+          } catch (e) {}
+        }, () => {});
+      }
     };
+
+    if (!window._fbLifecycleBound) {
+      window._fbLifecycleBound = true;
+      window.addEventListener('online', () => {
+        if (window.pullFromFirebaseNow) window.pullFromFirebaseNow().catch(() => {});
+        if (window.updateSessionPresence) window.updateSessionPresence('online');
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && window.updateSessionPresence) {
+          window.updateSessionPresence('online');
+        }
+      });
+      window.addEventListener('pagehide', () => {
+        if (window.updateSessionPresence) window.updateSessionPresence('offline');
+      });
+    }
 
     // Bind active account if already signed in
     const initialKey = window._activeAccountKey || null;

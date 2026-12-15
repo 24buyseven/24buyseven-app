@@ -1018,8 +1018,13 @@ function renderApp(shouldSave = true) {
     });
   }
 
-  // Route View
+  // Route View (preserve active input focus & cursor for smooth mobile/desktop typing)
   const c = document.getElementById('erpContent');
+  const activeEl = document.activeElement;
+  const activeId = (activeEl && c.contains(activeEl) && activeEl.id) ? activeEl.id : null;
+  const selStart = (activeId && typeof activeEl.selectionStart === 'number') ? activeEl.selectionStart : null;
+  const selEnd = (activeId && typeof activeEl.selectionEnd === 'number') ? activeEl.selectionEnd : null;
+
   switch (erp.activeNav) {
     case 'report': c.innerHTML = renderReport(); break;
     case 'add': c.innerHTML = renderAdd(); break;
@@ -1038,6 +1043,15 @@ function renderApp(shouldSave = true) {
     default: c.innerHTML = renderReport();
   }
   enhanceSearchableSelects();
+  if (activeId) {
+    const nextEl = document.getElementById(activeId);
+    if (nextEl && typeof nextEl.focus === 'function') {
+      nextEl.focus({ preventScroll: true });
+      if (selStart !== null && typeof nextEl.setSelectionRange === 'function') {
+        try { nextEl.setSelectionRange(selStart, selEnd); } catch (_) {}
+      }
+    }
+  }
 }
 
 // ==========================================
@@ -1349,17 +1363,23 @@ function renderReport() {
 
     ${expenses.length > 0 ? `
       <div class="card">
-        <div class="card-header">
+        <div class="card-header" style="gap:8px;flex-wrap:wrap;">
           <h2 class="card-title">Expenses (${expenses.length})</h2>
-          <span class="text-red tabular" style="font-weight:700;">${fmt(totalExp)}</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="text-red tabular" style="font-weight:700;">${fmt(totalExp)}</span>
+            <button class="btn-outline btn-danger-outline" style="padding:3px 10px;min-height:26px;font-size:11px;" onclick="confirmClearHistory('expenses')">Clear History</button>
+          </div>
         </div>
         ${expenses.map(e => `
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);">
-            <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);">
+            <div style="min-width:0;flex:1;">
               <div style="font-weight:600;font-size:13px;">${e.category}</div>
               <div class="text-muted">${e.description} • ${String(e.date).slice(0, 10)}</div>
             </div>
-            <div class="font-display tabular text-red" style="font-weight:700;">- ${fmt(e.amount)}</div>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <div class="font-display tabular text-red" style="font-weight:700;">- ${fmt(e.amount)}</div>
+              <button class="btn-outline btn-danger-outline" style="padding:2px 8px;min-height:26px;font-size:11px;" onclick="confirmDeleteExpense('${e.id}')">${t('del')}</button>
+            </div>
           </div>
         `).join('')}
       </div>
@@ -1534,7 +1554,7 @@ function renderAdd() {
       <div class="grid-2">
         <div>
           <label class="field-label" for="addItemQty">Quantity</label>
-          <input id="addItemQty" class="input tabular" type="number" min="0" value="${curQty}" />
+          <input id="addItemQty" class="input tabular" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${curQty}" oninput="sanitizeNumericInput(this)" />
         </div>
         <div>
           <label class="field-label" for="addItemDate">Stock Date <span class="text-red">*</span></label>
@@ -1572,7 +1592,7 @@ function saveAddTabProduct(existingSku) {
   const stockDate = (document.getElementById('addItemDate')?.value || '').trim();
   const cost = parseFloat(document.getElementById('addItemCost').value) || 0;
   const sell = parseFloat(document.getElementById('addItemSell').value) || 0;
-  const qty = parseInt(document.getElementById('addItemQty').value, 10) || 0;
+  const qty = Math.max(0, parseInt(document.getElementById('addItemQty').value, 10) || 0);
   const sizeEl = document.getElementById('addItemSize');
   const desc = sizeEl ? sizeEl.value.trim() : '';
   const targetBranch = erp.selectedBranchId !== 'ALL' ? erp.selectedBranchId : erp.branches[0].id;
@@ -1588,6 +1608,8 @@ function saveAddTabProduct(existingSku) {
 
   if (existingSku) {
     const p = erp.products.find(x => x.sku === existingSku);
+    if (!p.branchStock) p.branchStock = {};
+    const before = Number(p.branchStock[targetBranch] || 0);
     p.name = name;
     p.category = category;
     p.stockDate = stockDate;
@@ -1598,6 +1620,10 @@ function saveAddTabProduct(existingSku) {
     if (pendingImg) p.image = pendingImg;
     p.branchStock[targetBranch] = qty;
     p.updatedAt = nowStr();
+    const delta = qty - before;
+    if (delta !== 0) {
+      erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku: existingSku, branchId: targetBranch, beforeQty: before, changeQty: delta, afterQty: qty, reason: 'Manual Stock Update', user: currentUser()?.name || 'Owner' });
+    }
     logAudit(`Updated ${existingSku}: ${name} (${stockDate})`);
     showToast(`${existingSku} updated`);
   } else {
@@ -1626,6 +1652,7 @@ function saveAddTabProduct(existingSku) {
       createdAt: nowStr(),
       updatedAt: nowStr()
     });
+    erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku, branchId: targetBranch, beforeQty: 0, changeQty: qty, afterQty: qty, reason: 'Initial Stock', user: currentUser()?.name || 'Owner' });
     logAudit(`Added product ${sku}: ${name}`);
     showToast(`${sku} saved to Stock`);
   }
@@ -1785,8 +1812,11 @@ function renderSales() {
 
     <!-- Today / Recent Sales & Expenses Feed -->
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <span class="font-display nowrap" style="font-weight:700;font-size:14px;">Recent • ${branchSales.length} sales</span>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="font-display nowrap" style="font-weight:700;font-size:14px;">Recent • ${branchSales.length} sales${branchExp.length ? ` • ${branchExp.length} expenses` : ''}</span>
+        ${(branchSales.length > 0 || branchExp.length > 0) ? `
+          <button class="btn-outline btn-danger-outline" style="padding:4px 10px;min-height:28px;font-size:11px;" onclick="confirmClearHistory('all')">Clear History</button>
+        ` : ''}
       </div>
       <div class="chip-row" style="padding:0;">
         ${['ALL', 'Paid', 'Unpaid', 'Online', 'Offline'].map(f => `
@@ -1804,14 +1834,19 @@ function renderSales() {
       ${combined.map(item => {
         if (item._kind === 'expense') {
           return `
-            <div class="bx-item-card border-l-red">
-              <div style="min-width:0;flex:1;">
-                <div style="font-weight:600;font-size:13px;">${item.category}</div>
-                <div class="text-muted">${item.description} • <span class="nowrap">${item.date}</span></div>
+            <div class="bx-item-card border-l-red" style="flex-direction:column;align-items:stretch;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                <div style="min-width:0;flex:1;">
+                  <div style="font-weight:600;font-size:13px;">${item.category}</div>
+                  <div class="text-muted">${item.description} • <span class="nowrap">${item.date}</span></div>
+                </div>
+                <div style="text-align:right;flex-shrink:0;">
+                  <div class="font-display text-red tabular nowrap" style="font-weight:700;font-size:14px;">- ${fmt(item.amount)}</div>
+                  <span class="badge">Expense</span>
+                </div>
               </div>
-              <div style="text-align:right;flex-shrink:0;">
-                <div class="font-display text-red tabular nowrap" style="font-weight:700;font-size:14px;">- ${fmt(item.amount)}</div>
-                <span class="badge">Expense</span>
+              <div class="sale-action-row">
+                <button class="btn-outline btn-danger-outline sale-delete-btn" onclick="confirmDeleteExpense('${item.id}')">${t('del')}</button>
               </div>
             </div>
           `;
@@ -1873,6 +1908,11 @@ function getNextSequentialSKU() {
   return candidate;
 }
 
+function sanitizeNumericInput(el) {
+  const raw = String(el.value || '').replace(/[^\d]/g, '');
+  if (el.value !== raw) el.value = raw;
+}
+
 function onSaleQtyInput(el) {
   const raw = String(el.value || '').replace(/[^\d]/g, '');
   if (el.value !== raw && raw !== '') el.value = raw;
@@ -1931,14 +1971,14 @@ function refundSale(id) {
       p.totalSold = Math.max(0, Number(p.totalSold || 0) - restoreQty);
       p.updatedAt = nowStr();
       erp.stockHistory.unshift({
-        id: 'STK-' + (erp.stockHistory.length + 1),
+        id: 'STK-' + (erp.stockHistory.length + 101),
         date: nowStr(),
         sku: p.sku,
         productName: p.name,
         branchId,
-        prevQty,
-        change: restoreQty,
-        newQty,
+        beforeQty: prevQty,
+        changeQty: restoreQty,
+        afterQty: newQty,
         reason: `Sale Refund (${s.id})`,
         user: currentUser().name
       });
@@ -2009,6 +2049,90 @@ function deleteSale(id) {
   renderApp(true);
 }
 
+function confirmDeleteExpense(id) {
+  const e = erp.expenses.find(x => x.id === id);
+  if (!e) return;
+  openModalHTML(`
+    <div style="display:flex;flex-direction:column;gap:14px;">
+      <div class="font-display" style="font-size:17px;font-weight:700;color:var(--accent-red);">Delete Expense Record?</div>
+      <div style="font-size:13px;color:var(--text-secondary);line-height:1.5;">
+        Are you sure you want to permanently delete <strong>${e.category}</strong> (${fmt(e.amount)} • ${String(e.date).slice(0, 10)})?
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:4px;">
+        <button class="btn-outline" onclick="closeModal()">No</button>
+        <button class="btn-outline btn-danger-outline" style="background:rgba(248,113,113,0.14);" onclick="deleteExpense('${e.id}'); closeModal()">Yes, Delete</button>
+      </div>
+    </div>
+  `);
+}
+
+function deleteExpense(id) {
+  const idx = erp.expenses.findIndex(x => x.id === id);
+  if (idx === -1) return;
+  const e = erp.expenses[idx];
+  const amt = Number(e.amount || 0);
+  if (amt > 0) {
+    const br = erp.branches.find(b => b.id === e.branchId);
+    if (br) br.cashBalance = Number(br.cashBalance || 0) + amt;
+    erp.cashLedger.unshift({
+      id: 'CSH-' + (erp.cashLedger.length + 10),
+      date: nowStr(),
+      type: 'Expense Deleted',
+      amount: amt,
+      person: currentUser().name,
+      holder: br ? br.name : e.branchId,
+      branchId: e.branchId,
+      note: `Deleted ${e.id}`
+    });
+  }
+  erp.expenses.splice(idx, 1);
+  logAudit(`Deleted expense ${e.id} (${fmt(amt)})`);
+  showToast(`Deleted expense ${e.category}`);
+  renderApp(true);
+}
+
+function confirmClearHistory(mode = 'all') {
+  const brId = erp.selectedBranchId;
+  const sCount = erp.sales.filter(s => brId === 'ALL' || s.branchId === brId).length;
+  const eCount = erp.expenses.filter(e => brId === 'ALL' || e.branchId === brId).length;
+  const scopeLabel = brId === 'ALL' ? 'all branches' : (erp.branches.find(b => b.id === brId)?.name || brId);
+  openModalHTML(`
+    <div style="display:flex;flex-direction:column;gap:14px;">
+      <div class="font-display" style="font-size:17px;font-weight:700;color:var(--accent-red);">Clear History (${scopeLabel})?</div>
+      <div style="font-size:13px;color:var(--text-secondary);line-height:1.5;">
+        Choose which records to permanently remove for <strong>${scopeLabel}</strong>. This action cannot be undone.
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        ${mode !== 'expenses' && sCount > 0 ? `<button class="btn-outline btn-danger-outline w-full" onclick="clearHistory('sales'); closeModal()">Clear Sales History (${sCount})</button>` : ''}
+        ${eCount > 0 ? `<button class="btn-outline btn-danger-outline w-full" onclick="clearHistory('expenses'); closeModal()">Clear Expense History (${eCount})</button>` : ''}
+        ${mode === 'all' && sCount > 0 && eCount > 0 ? `<button class="btn-outline btn-danger-outline w-full" style="background:rgba(248,113,113,0.14);font-weight:700;" onclick="clearHistory('all'); closeModal()">Clear All Sales &amp; Expenses (${sCount + eCount})</button>` : ''}
+      </div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button class="btn-outline" onclick="closeModal()">Cancel</button>
+      </div>
+    </div>
+  `);
+}
+
+function clearHistory(mode = 'all') {
+  const brId = erp.selectedBranchId;
+  let clearedSales = 0;
+  let clearedExp = 0;
+  if (mode === 'all' || mode === 'sales') {
+    const before = erp.sales.length;
+    erp.sales = erp.sales.filter(s => !(brId === 'ALL' || s.branchId === brId));
+    clearedSales = before - erp.sales.length;
+  }
+  if (mode === 'all' || mode === 'expenses') {
+    const before = erp.expenses.length;
+    erp.expenses = erp.expenses.filter(e => !(brId === 'ALL' || e.branchId === brId));
+    clearedExp = before - erp.expenses.length;
+  }
+  logAudit(`Cleared history (${mode}): ${clearedSales} sales, ${clearedExp} expenses`);
+  showToast(`Cleared ${clearedSales} sales, ${clearedExp} expenses`);
+  renderApp(true);
+}
+
 function submitQuickSale() {
   const branchId = erp.selectedBranchId !== 'ALL' ? erp.selectedBranchId : erp.branches[0].id;
   const p = erp.products.find(x => x.sku === uiState.saleSelectedSku) || erp.products[0];
@@ -2032,13 +2156,27 @@ function submitQuickSale() {
     return;
   }
 
-  p.branchStock[branchId] = Math.max(0, Number(p.branchStock[branchId] || 0) - qty);
+  const prevStock = Number(p.branchStock[branchId] || 0);
+  const nextStock = Math.max(0, prevStock - qty);
+  p.branchStock[branchId] = nextStock;
   p.totalSold = Number(p.totalSold || 0) + qty;
   p.updatedAt = nowStr();
 
   const unitPrice = qty > 0 ? totalAmount / qty : p.sellingPrice;
   const amountPaid = status === 'Paid' ? totalAmount : 0;
   const invId = 'INV-' + String(2013 + erp.sales.length);
+
+  erp.stockHistory.unshift({
+    id: 'STK-' + (erp.stockHistory.length + 101),
+    date: nowStr(),
+    sku: p.sku,
+    branchId,
+    beforeQty: prevStock,
+    changeQty: -qty,
+    afterQty: nextStock,
+    reason: `${channel} Sale ${invId}`,
+    user: currentUser().name
+  });
 
   erp.sales.unshift({
     id: invId, date, time: new Date().toTimeString().slice(0, 5),
@@ -2433,9 +2571,11 @@ function openProductDetail(sku) {
   const history = erp.stockHistory.filter(h => h.sku === sku);
   const historyRows = history.slice(0, 30).map(h => {
     const br = erp.branches.find(b => b.id === h.branchId);
-    const ch = Number(h.change || 0);
+    const ch = Number(h.changeQty ?? h.change ?? 0);
     const chLabel = ch > 0 ? `+${ch}` : String(ch);
     const chColor = ch > 0 ? 'var(--accent-green)' : (ch < 0 ? 'var(--accent-red)' : 'var(--text-secondary)');
+    const bQty = h.beforeQty ?? h.prevQty ?? '—';
+    const aQty = h.afterQty ?? h.newQty ?? '—';
     return `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px;">
         <div style="min-width:0;flex:1;">
@@ -2444,7 +2584,7 @@ function openProductDetail(sku) {
         </div>
         <div style="text-align:right;flex-shrink:0;" class="tabular">
           <div style="font-weight:700;color:${chColor};">${chLabel}</div>
-          <div class="text-muted" style="font-size:11px;">${h.prevQty ?? '—'} → ${h.newQty ?? '—'}</div>
+          <div class="text-muted" style="font-size:11px;">${bQty} → ${aQty}</div>
         </div>
       </div>
     `;
@@ -2644,7 +2784,7 @@ function openProductModal(sku, preselectCat = '') {
       <strong class="font-display" style="font-size:13px;">Stock Quantity &amp; Branch</strong>
       <div class="grid-2">
         <div><label class="field-label">Branch</label><select id="mProdBranch" class="select" onchange="onModalBranchStockChange('${p?p.sku:''}')">${branches.map(b => `<option value="${b.id}" ${b.id===defaultBr?'selected':''}>${b.name}</option>`).join('')}</select></div>
-        <div><label class="field-label">Stock Quantity</label><input id="mProdQty" class="input tabular" type="number" min="0" value="${curBrQty}" /></div>
+        <div><label class="field-label">Stock Quantity</label><input id="mProdQty" class="input tabular" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${curBrQty}" oninput="sanitizeNumericInput(this)" /></div>
       </div>
       <div><label class="field-label">Adjustment Reason</label><select id="mProdReason" class="select"><option>Manual Stock Update</option><option>New Stock Arrival</option><option>Damaged / Lost Stock</option><option>Customer Return</option></select></div>
     </div>
@@ -2697,11 +2837,10 @@ function saveProduct(existingSku) {
     erp.branches.forEach(b => branchStock[b.id] = 0);
     branchStock[brId] = newQty;
     erp.products.unshift({ sku, ...data, minStock: 5, status: 'Active', branchStock, totalPurchased: newQty, totalSold: 0, createdAt: nowStr() });
-    if (newQty > 0) {
-      erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku, branchId: brId, beforeQty: 0, changeQty: newQty, afterQty: newQty, reason, user: currentUser()?.name || 'Owner' });
-    }
+    erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku, branchId: brId, beforeQty: 0, changeQty: newQty, afterQty: newQty, reason: reason === 'Manual Stock Update' ? 'Initial Stock' : reason, user: currentUser()?.name || 'Owner' });
     logAudit(`Added ${sku}`);
   }
+  pendingImg = '';
   closeModal();
   showToast('Product saved');
   renderApp(true);

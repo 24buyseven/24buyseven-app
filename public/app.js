@@ -44,12 +44,15 @@ let erp = loadERP();
 if (!window._activeAccountKey) erp.currentUserId = null;
 let authTab = 'login';
 let pendingImg = '';
+let pendingExpBlob = null;
+let pendingExpPreview = '';
+let pendingExpRemoved = false;
 let addCart = [{ sku: 'SKU-001', qty: 1 }];
 let uiState = {
-  addTabMode: 'add',    // 'add' | 'edit' (Product Add/Edit)
+  addTabMode: 'add',    // 'add' | 'edit' | 'expenses'
   editProductSku: '',
+  editExpenseId: '',
   addSizeEnabled: false,
-  addMode: 'sale',      // 'sale' | 'expense' (on Sales tab)
   saleSelectedSku: 'SKU-001',
   saleQty: 1,
   saleCustomTotal: '',
@@ -60,6 +63,7 @@ let uiState = {
   prodStatus: 'ALL',
   salesSearch: '',
   salesFilter: 'ALL',   // ALL | Paid | Unpaid | Online | Offline
+  expSearch: '',
   custType: 'ALL',
   advanceOpen: false,
   openPickerId: '',
@@ -678,37 +682,43 @@ async function activateAccountSession(accountKey, userObj) {
   renderApp(true);
 }
 
+window.onFirebaseRedirectUser = function(fbUser) {
+  if (fbUser && fbUser.email) {
+    completeGoogleLogin(fbUser.email, fbUser.displayName, fbUser.uid);
+  }
+};
+
+window.onFirebaseRedirectError = function(err) {
+  if (!err) return;
+  if (err.code === 'auth/account-exists-with-different-credential') {
+    showToast('An account already exists with this email. Sign in with your password first.');
+  } else {
+    showToast(err.message || 'Google Sign-In failed.');
+  }
+};
+
 async function handleGoogleSignIn() {
   if (window.firebaseReady) await window.firebaseReady;
-  if (window.firebaseGoogleSignIn) {
-    try {
-      const fbUser = await window.firebaseGoogleSignIn();
-      if (fbUser && fbUser.email) {
-        completeGoogleLogin(fbUser.email, fbUser.displayName, fbUser.uid);
-        return;
-      }
-    } catch (e) {
-      if (e && e.code === 'auth/popup-closed-by-user') {
-        showToast('Google sign-in was cancelled');
-        return;
-      }
-      if (e && e.code === 'auth/popup-blocked') {
-        showToast('Pop-up blocked. Allow pop-ups or enter email below.');
-      }
+  if (!window.firebaseGoogleSignIn) {
+    showToast('Google Sign-In requires Firebase Cloud config. Sign in or Sign Up below.');
+    return;
+  }
+  try {
+    const fbUser = await window.firebaseGoogleSignIn();
+    if (fbUser && fbUser.email) {
+      completeGoogleLogin(fbUser.email, fbUser.displayName, fbUser.uid);
+    }
+  } catch (e) {
+    if (e && e.code === 'auth/popup-closed-by-user') {
+      showToast('Google sign-in was cancelled');
+    } else if (e && e.code === 'auth/account-exists-with-different-credential') {
+      showToast('An account already exists with this email. Sign in with your password first.');
+    } else if (e && e.code === 'auth/popup-blocked') {
+      showToast('Pop-up blocked. Redirecting to Google Sign-In...');
+    } else {
+      showToast((e && e.message) || 'Google sign-in failed.');
     }
   }
-  openModalHTML(`
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <strong class="font-display" style="font-size:16px;">Continue with Google</strong>
-      <button class="btn-outline" onclick="closeModal()">✕</button>
-    </div>
-    <div class="text-muted">Enter your Google account email to sign in:</div>
-    <div>
-      <label class="field-label" for="gEmailInput">Google Email</label>
-      <input id="gEmailInput" class="input" type="email" placeholder="yourname@gmail.com" />
-    </div>
-    <button class="btn-primary w-full" onclick="confirmGoogleSignIn()">Continue</button>
-  `);
 }
 
 function recordAuthActivity(action, userObj = {}, provider = 'Email') {
@@ -975,8 +985,14 @@ window.onSyncStateChange = updateSyncBadges;
 function logout() {
   toggleAdvanceMenu(false);
   if (window.clearSessionPresence) window.clearSessionPresence();
+  if (window.unbindAccountFirebaseSync) window.unbindAccountFirebaseSync();
   localStorage.removeItem(ACTIVE_ACCOUNT_KEY);
   window._activeAccountKey = '';
+  pendingImg = '';
+  pendingExpBlob = null;
+  pendingExpPreview = '';
+  pendingExpRemoved = false;
+  uiState.editExpenseId = '';
   erp = window.createAccountERPState({ id: null, name: 'Guest', email: '' });
   erp.currentUserId = null;
   if (window.firebaseSignOut) window.firebaseSignOut();
@@ -1530,10 +1546,25 @@ document.addEventListener('click', () => {
   }
 });
 
-// 2. ADD TAB (Exact BusinessX UI: Add | Edit Product with Camera/Gallery, Item ID AUTO, Item Name, + Add Size, Quantity, Cost/Selling Price, Tax %, SAVE)
+// 2. ADD TAB (Add | Edit Product | Expenses with Camera/Gallery receipt upload)
 function renderAdd() {
   const hasProds = erp.products.length > 0;
-  const isEdit = uiState.addTabMode === 'edit' && hasProds;
+  const mode = uiState.addTabMode || 'add';
+  const isEdit = mode === 'edit' && hasProds;
+  const isExp = mode === 'expenses';
+
+  const segBar = `
+    <div class="seg-toggle" style="grid-template-columns:repeat(3,1fr);">
+      <button class="seg-btn ${mode==='add'?'active-gold':''}" onclick="uiState.addTabMode='add'; pendingImg=''; renderApp(false)">Add</button>
+      <button class="seg-btn ${isEdit?'active-gold':''}" onclick="if(!erp.products.length){showToast('No products to edit yet');return;} uiState.addTabMode='edit'; uiState.editProductSku=erp.products[0].sku; pendingImg=''; renderApp(false)">Edit</button>
+      <button class="seg-btn ${isExp?'active-red':''}" onclick="uiState.addTabMode='expenses'; renderApp(false)">Expenses</button>
+    </div>
+  `;
+
+  if (isExp) {
+    return segBar + renderExpensesSection();
+  }
+
   const editProd = isEdit ? (erp.products.find(p => p.sku === uiState.editProductSku) || erp.products[0]) : null;
   if (isEdit && editProd && !pendingImg) pendingImg = editProd.image || '';
 
@@ -1542,10 +1573,7 @@ function renderAdd() {
   const curQty = editProd ? getProductStock(editProd) : 1;
 
   return `
-    <div class="seg-toggle">
-      <button class="seg-btn ${!isEdit?'active-gold':''}" onclick="uiState.addTabMode='add'; pendingImg=''; renderApp(false)">Add</button>
-      <button class="seg-btn ${isEdit?'active-gold':''}" onclick="if(!erp.products.length){showToast('No products to edit yet');return;} uiState.addTabMode='edit'; uiState.editProductSku=erp.products[0].sku; pendingImg=''; renderApp(false)">Edit</button>
-    </div>
+    ${segBar}
 
     <div class="card" style="display:flex;flex-direction:column;gap:12px;">
       ${isEdit ? `
@@ -1742,14 +1770,11 @@ function renderSales() {
   const defaultBr = brId !== 'ALL' ? brId : erp.branches[0].id;
 
   const q = uiState.salesSearch.toLowerCase();
-  const combined = [
-    ...branchSales.map(s => ({ ...s, _kind: 'sale' })),
-    ...branchExp.map(e => ({ ...e, _kind: 'expense' }))
-  ].filter(item => {
-    if (uiState.salesFilter === 'Paid' && (item._kind !== 'sale' || item.status !== 'Paid')) return false;
-    if (uiState.salesFilter === 'Unpaid' && (item._kind !== 'sale' || (item.status !== 'Unpaid' && item.status !== 'Partial'))) return false;
-    if (uiState.salesFilter === 'Online' && (item._kind !== 'sale' || item.channel !== 'Online')) return false;
-    if (uiState.salesFilter === 'Offline' && (item._kind !== 'sale' || item.channel !== 'Offline')) return false;
+  const filteredSales = branchSales.filter(item => {
+    if (uiState.salesFilter === 'Paid' && item.status !== 'Paid') return false;
+    if (uiState.salesFilter === 'Unpaid' && item.status !== 'Unpaid' && item.status !== 'Partial') return false;
+    if (uiState.salesFilter === 'Online' && item.channel !== 'Online') return false;
+    if (uiState.salesFilter === 'Offline' && item.channel !== 'Offline') return false;
     if (q && !JSON.stringify(item).toLowerCase().includes(q)) return false;
     return true;
   });
@@ -1769,113 +1794,66 @@ function renderSales() {
       </div>
     </div>
 
-    <!-- Main Sale / Expense Entry Card -->
+    <!-- Main Sale Entry Card -->
     <div class="card" style="display:flex;flex-direction:column;gap:12px;">
-      <div class="seg-toggle">
-        <button class="seg-btn ${uiState.addMode==='sale'?'active-gold':''}" onclick="uiState.addMode='sale'; renderApp(false)">Sale</button>
-        <button class="seg-btn ${uiState.addMode==='expense'?'active-red':''}" onclick="uiState.addMode='expense'; renderApp(false)">Expense</button>
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div class="font-display" style="font-size:15px;font-weight:700;">Sold details</div>
+          <div class="text-muted" style="font-size:11px;">Tap the date to back-date.</div>
+        </div>
+        <input id="saleDate" class="input" type="date" value="${todayDate()}" style="width:auto;min-height:34px;padding:4px 10px;font-size:12px;border-radius:999px;" aria-label="Sale Date" />
       </div>
 
-      ${uiState.addMode === 'sale' ? `
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div>
-            <div class="font-display" style="font-size:15px;font-weight:700;">Sold details</div>
-            <div class="text-muted" style="font-size:11px;">Tap the date to back-date.</div>
-          </div>
-          <input id="saleDate" class="input" type="date" value="${todayDate()}" style="width:auto;min-height:34px;padding:4px 10px;font-size:12px;border-radius:999px;" aria-label="Sale Date" />
-        </div>
+      <div>
+        <label class="field-label">Product</label>
+        ${renderProductPicker({ id: 'saleProdSelect', selectedSku: selProd ? selProd.sku : '', branchId: defaultBr, showStock: true, onSelectFn: 'onSaleProdPickerSelect' })}
+      </div>
 
-        <div>
-          <label class="field-label">Product</label>
-          ${renderProductPicker({ id: 'saleProdSelect', selectedSku: selProd ? selProd.sku : '', branchId: defaultBr, showStock: true, onSelectFn: 'onSaleProdPickerSelect' })}
-        </div>
+      <div>
+        <label class="field-label" for="saleQtyInput">Quantity Sold</label>
+        <input id="saleQtyInput" class="input tabular" type="number" inputmode="numeric" min="1" step="1" placeholder="1" value="${uiState.saleQty === '' ? '' : uiState.saleQty}" oninput="onSaleQtyInput(this)" onblur="onSaleQtyBlur(this)" />
+      </div>
 
-        <div>
-          <label class="field-label" for="saleQtyInput">Quantity Sold</label>
-          <input id="saleQtyInput" class="input tabular" type="number" inputmode="numeric" min="1" step="1" placeholder="1" value="${uiState.saleQty === '' ? '' : uiState.saleQty}" oninput="onSaleQtyInput(this)" onblur="onSaleQtyBlur(this)" />
-        </div>
+      <div>
+        <label class="field-label" for="saleTotalInput">Sold At (Total Price • ${erp.settings.currency})</label>
+        <input id="saleTotalInput" class="input tabular" type="number" step="0.1" value="${displayTotal}" oninput="uiState.saleCustomTotal=this.value" />
+      </div>
 
-        <div>
-          <label class="field-label" for="saleTotalInput">Sold At (Total Price • ${erp.settings.currency})</label>
-          <input id="saleTotalInput" class="input tabular" type="number" step="0.1" value="${displayTotal}" oninput="uiState.saleCustomTotal=this.value" />
-        </div>
-
-        <div>
-          <button class="btn-ghost" style="padding:2px 0;color:var(--gold);font-size:12px;display:inline-flex;align-items:center;gap:6px;" onclick="uiState.saleShowCustomer=!uiState.saleShowCustomer; renderApp(false)">
-            ${ico('userPlus', 14)} ${uiState.saleShowCustomer ? 'Hide customer &amp; payment options' : 'Add customer name / Unpaid (Udhaar)'}
-          </button>
-          ${uiState.saleShowCustomer ? `
-            <div class="grid-2" style="margin-top:8px;">
-              <div>
-                <label class="field-label" for="saleCustSel">Customer</label>
-                <select id="saleCustSel" class="select">${erp.customers.map(c => `<option value="${c.id}">${c.name} (${c.type})</option>`).join('')}</select>
-              </div>
-              <div>
-                <label class="field-label" for="saleStatusSel">Payment Status</label>
-                <select id="saleStatusSel" class="select"><option value="Paid">Paid</option><option value="Unpaid">Unpaid (Udhaar / COD)</option></select>
-              </div>
-              <div>
-                <label class="field-label" for="saleChanSel">Channel</label>
-                <select id="saleChanSel" class="select"><option value="Offline">Offline (Shop)</option><option value="Online">Online (Live)</option></select>
-              </div>
-              <div>
-                <label class="field-label" for="saleMethodSel">Method</label>
-                <select id="saleMethodSel" class="select"><option>Cash</option><option>Card</option><option>Bank Transfer</option><option>COD</option></select>
-              </div>
+      <div>
+        <button class="btn-ghost" style="padding:2px 0;color:var(--gold);font-size:12px;display:inline-flex;align-items:center;gap:6px;" onclick="uiState.saleShowCustomer=!uiState.saleShowCustomer; renderApp(false)">
+          ${ico('userPlus', 14)} ${uiState.saleShowCustomer ? 'Hide customer &amp; payment options' : 'Add customer name / Unpaid (Udhaar)'}
+        </button>
+        ${uiState.saleShowCustomer ? `
+          <div class="grid-2" style="margin-top:8px;">
+            <div>
+              <label class="field-label" for="saleCustSel">Customer</label>
+              <select id="saleCustSel" class="select">${erp.customers.map(c => `<option value="${c.id}">${c.name} (${c.type})</option>`).join('')}</select>
             </div>
-          ` : ''}
-        </div>
-
-        <button class="btn-primary w-full" onclick="submitQuickSale()">SOLD</button>
-      ` : `
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div>
-            <div class="font-display" style="font-size:15px;font-weight:700;">Expense details</div>
-            <div class="text-muted" style="font-size:11px;">Tap the date to back-date.</div>
-          </div>
-          <input id="expDate" class="input" type="date" value="${todayDate()}" style="width:auto;min-height:34px;padding:4px 10px;font-size:12px;border-radius:999px;" aria-label="Expense Date" />
-        </div>
-
-        <div>
-          <label class="field-label" for="expDesc">Description (what was this for?)</label>
-          <input id="expDesc" class="input" placeholder="Description (what was this for?)" />
-        </div>
-
-        <div>
-          <label class="field-label" for="expAmt">Amount (${erp.settings.currency})</label>
-          <input id="expAmt" class="input tabular" type="number" step="0.1" placeholder="0.0" />
-        </div>
-
-        <div class="grid-2">
-          <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-              <label class="field-label" for="expCat" style="margin:0;">${t('category')}</label>
-              <div style="display:flex;gap:4px;align-items:center;">
-                <button type="button" class="btn-ghost" style="padding:1px 5px;font-size:11px;color:var(--gold);" onclick="openAddCategoryModal('expense', 'expCat')">${t('addCat')}</button>
-                <button type="button" class="btn-ghost text-red" style="padding:1px 5px;font-size:11px;" onclick="openManageCategoriesModal('expense', 'expCat')" title="${t('delCat')}">${ico('trash', 12)}</button>
-              </div>
+            <div>
+              <label class="field-label" for="saleStatusSel">Payment Status</label>
+              <select id="saleStatusSel" class="select"><option value="Paid">Paid</option><option value="Unpaid">Unpaid (Udhaar / COD)</option></select>
             </div>
-            <select id="expCat" class="select" onchange="onCategorySelectChange(this, 'expense', v => { uiState.expSelectedCat = v; })">
-              ${getExpenseCategories().map(c => `<option value="${c}" ${uiState.expSelectedCat===c?'selected':''}>${c}</option>`).join('')}
-              <option value="__ADD_NEW__">${t('addCat')}</option>
-            </select>
+            <div>
+              <label class="field-label" for="saleChanSel">Channel</label>
+              <select id="saleChanSel" class="select"><option value="Offline">Offline (Shop)</option><option value="Online">Online (Live)</option></select>
+            </div>
+            <div>
+              <label class="field-label" for="saleMethodSel">Method</label>
+              <select id="saleMethodSel" class="select"><option>Cash</option><option>Card</option><option>Bank Transfer</option><option>COD</option></select>
+            </div>
           </div>
-          <div>
-            <label class="field-label" for="expBranch">Branch</label>
-            <select id="expBranch" class="select">${erp.branches.map(b => `<option value="${b.id}" ${b.id===defaultBr?'selected':''}>${b.name}</option>`).join('')}</select>
-          </div>
-        </div>
+        ` : ''}
+      </div>
 
-        <button class="btn-primary w-full" style="background:var(--red);color:#fff;" onclick="submitQuickExpense()">ADD EXPENSE</button>
-      `}
+      <button class="btn-primary w-full" onclick="submitQuickSale()">SOLD</button>
     </div>
 
-    <!-- Today / Recent Sales & Expenses Feed -->
+    <!-- Today / Recent Sales Feed -->
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="font-display nowrap" style="font-weight:700;font-size:14px;">Recent • ${branchSales.length} sales${branchExp.length ? ` • ${branchExp.length} expenses` : ''}</span>
-        ${(branchSales.length > 0 || branchExp.length > 0) ? `
-          <button class="btn-outline btn-danger-outline" style="padding:4px 10px;min-height:28px;font-size:11px;" onclick="confirmClearHistory('all')">Clear History</button>
+        <span class="font-display nowrap" style="font-weight:700;font-size:14px;">Recent • ${branchSales.length} sales</span>
+        ${branchSales.length > 0 ? `
+          <button class="btn-outline btn-danger-outline" style="padding:4px 10px;min-height:28px;font-size:11px;" onclick="confirmClearHistory('sales')">Clear History</button>
         ` : ''}
       </div>
       <div class="chip-row" style="padding:0;">
@@ -1891,26 +1869,7 @@ function renderSales() {
     </div>
 
     <div style="display:flex;flex-direction:column;gap:8px;">
-      ${combined.map(item => {
-        if (item._kind === 'expense') {
-          return `
-            <div class="bx-item-card border-l-red" style="flex-direction:column;align-items:stretch;">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-                <div style="min-width:0;flex:1;">
-                  <div style="font-weight:600;font-size:13px;">${item.category}</div>
-                  <div class="text-muted">${item.description} • <span class="nowrap">${item.date}</span></div>
-                </div>
-                <div style="text-align:right;flex-shrink:0;">
-                  <div class="font-display text-red tabular nowrap" style="font-weight:700;font-size:14px;">- ${fmt(item.amount)}</div>
-                  <span class="badge">Expense</span>
-                </div>
-              </div>
-              <div class="sale-action-row">
-                <button class="btn-outline btn-danger-outline sale-delete-btn" onclick="confirmDeleteExpense('${item.id}')">${t('del')}</button>
-              </div>
-            </div>
-          `;
-        }
+      ${filteredSales.map(item => {
         const f = getSaleFinancials(item);
         const isBundle = item.items.length > 1;
         const title = isBundle ? `Bundle • ${item.items.length} items` : item.items[0].name;
@@ -2130,6 +2089,9 @@ function deleteExpense(id) {
   const idx = erp.expenses.findIndex(x => x.id === id);
   if (idx === -1) return;
   const e = erp.expenses[idx];
+  if (e.photoPath && window.deleteExpensePhoto) {
+    window.deleteExpensePhoto(e.photoPath);
+  }
   const amt = Number(e.amount || 0);
   if (amt > 0) {
     const br = erp.branches.find(b => b.id === e.branchId);
@@ -2146,6 +2108,7 @@ function deleteExpense(id) {
     });
   }
   erp.expenses.splice(idx, 1);
+  if (uiState.editExpenseId === id) uiState.editExpenseId = '';
   logAudit(`Deleted expense ${e.id} (${fmt(amt)})`);
   showToast(`Deleted expense ${e.category}`);
   renderApp(true);
@@ -2257,20 +2220,267 @@ function submitQuickSale() {
   renderApp(true);
 }
 
-function submitQuickExpense() {
+// --- EXPENSES SECTION (Located under Add Tab next to Add / Edit, with Receipt Photo Upload & CRUD) ---
+function renderExpensesSection() {
+  const brId = erp.selectedBranchId;
+  const defaultBr = brId !== 'ALL' ? brId : erp.branches[0].id;
+  const editExp = uiState.editExpenseId ? erp.expenses.find(e => e.id === uiState.editExpenseId) : null;
+
+  const curPhoto = pendingExpRemoved ? '' : (pendingExpPreview || (editExp && editExp.photoUrl) || '');
+  const expDateVal = editExp ? String(editExp.date || todayDate()).slice(0, 10) : todayDate();
+
+  const branchExp = erp.expenses.filter(e => brId === 'ALL' || e.branchId === brId);
+  const q = (uiState.expSearch || '').toLowerCase();
+  const filteredExp = branchExp.filter(e => !q || `${e.description} ${e.category} ${e.id}`.toLowerCase().includes(q));
+  const totalExp = branchExp.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+
+  return `
+    <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div class="font-display" style="font-size:15px;font-weight:700;">${editExp ? `Edit Expense (${editExp.id})` : 'Expense details'}</div>
+          <div class="text-muted" style="font-size:11px;">Tap the date to back-date • Receipt photo optional</div>
+        </div>
+        <input id="expDate" class="input" type="date" value="${expDateVal}" style="width:auto;min-height:34px;padding:4px 10px;font-size:12px;border-radius:999px;" aria-label="Expense Date" />
+      </div>
+
+      <!-- Receipt / Photo Upload (Matches Add Stock Camera + Gallery pattern) -->
+      <div style="display:flex;align-items:center;gap:14px;">
+        <div id="expPhotoBox" style="width:68px;height:68px;border-radius:14px;border:1px dashed var(--border);background:var(--bg-elevated);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;">
+          ${curPhoto
+            ? `<img id="expPhotoPrev" src="${curPhoto}" alt="Receipt" style="width:100%;height:100%;object-fit:cover;" />`
+            : `<span style="font-size:22px;opacity:0.55;">🧾</span>`
+          }
+        </div>
+        <div style="display:flex;flex-direction:column;gap:7px;">
+          <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--gold);cursor:pointer;font-size:13px;">
+            ${ico('camera', 15)}<span>Camera</span>
+            <input type="file" accept="image/*" capture="environment" onchange="handleExpenseImgUpload(this)" style="display:none;" />
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--gold);cursor:pointer;font-size:13px;">
+            ${ico('gallery', 15)}<span>Gallery</span>
+            <input type="file" accept="image/*" onchange="handleExpenseImgUpload(this)" style="display:none;" />
+          </label>
+          ${curPhoto ? `<button type="button" class="btn-ghost" style="padding:0;min-height:20px;font-size:11px;color:var(--red);text-align:left;" onclick="clearExpensePhoto()">Remove photo</button>` : ''}
+        </div>
+      </div>
+
+      <div>
+        <label class="field-label" for="expDesc">Description (what was this for?)</label>
+        <input id="expDesc" class="input" placeholder="e.g. Dubai Mall Kiosk Fee" value="${editExp ? editExp.description : ''}" />
+      </div>
+
+      <div>
+        <label class="field-label" for="expAmt">Amount (${erp.settings.currency})</label>
+        <input id="expAmt" class="input tabular" type="number" step="0.1" placeholder="0.0" value="${editExp ? editExp.amount : ''}" />
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <label class="field-label" for="expCat" style="margin:0;">${t('category')}</label>
+            <div style="display:flex;gap:4px;align-items:center;">
+              <button type="button" class="btn-ghost" style="padding:1px 5px;font-size:11px;color:var(--gold);" onclick="openAddCategoryModal('expense', 'expCat')">${t('addCat')}</button>
+              <button type="button" class="btn-ghost text-red" style="padding:1px 5px;font-size:11px;" onclick="openManageCategoriesModal('expense', 'expCat')" title="${t('delCat')}">${ico('trash', 12)}</button>
+            </div>
+          </div>
+          <select id="expCat" class="select" onchange="onCategorySelectChange(this, 'expense', v => { uiState.expSelectedCat = v; })">
+            ${getExpenseCategories().map(c => `<option value="${c}" ${(editExp ? editExp.category : uiState.expSelectedCat)===c?'selected':''}>${c}</option>`).join('')}
+            <option value="__ADD_NEW__">${t('addCat')}</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="expBranch">Branch</label>
+          <select id="expBranch" class="select">${erp.branches.map(b => `<option value="${b.id}" ${(editExp ? editExp.branchId : defaultBr)===b.id?'selected':''}>${b.name}</option>`).join('')}</select>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;">
+        <button id="expSubmitBtn" class="btn-primary w-full" style="background:var(--red);color:#fff;" onclick="submitExpenseForm()">${editExp ? 'UPDATE EXPENSE' : 'SAVE EXPENSE'}</button>
+        ${editExp ? `<button class="btn-outline" onclick="cancelEditExpense()">Cancel</button>` : ''}
+      </div>
+    </div>
+
+    <!-- Expenses History List -->
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;gap:8px;flex-wrap:wrap;">
+      <span class="font-display nowrap" style="font-weight:700;font-size:14px;">Expenses • ${branchExp.length} entries</span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span class="font-display tabular text-red nowrap" style="font-weight:700;font-size:13px;">Total ${fmt(totalExp)}</span>
+        ${branchExp.length > 0 ? `<button class="btn-outline btn-danger-outline" style="padding:3px 9px;min-height:26px;font-size:11px;" onclick="confirmClearHistory('expenses')">Clear</button>` : ''}
+      </div>
+    </div>
+
+    <div>
+      <label class="field-label" for="expSearchInput">Search Expenses</label>
+      <input id="expSearchInput" class="input" placeholder="Search description, category, ID..." value="${uiState.expSearch || ''}" oninput="uiState.expSearch=this.value; renderApp(false)" />
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      ${filteredExp.length === 0 ? `<div class="card text-muted" style="text-align:center;">No expenses recorded yet.</div>` : filteredExp.map(e => `
+        <div class="bx-item-card border-l-red">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+            ${e.photoUrl
+              ? `<img src="${e.photoUrl}" alt="Receipt" class="thumb-sm" style="cursor:pointer;" onclick="openExpensePhotoModal('${e.id}')" />`
+              : `<div class="thumb-sm" style="display:flex;align-items:center;justify-content:center;background:var(--bg-elevated);font-size:16px;">🧾</div>`
+            }
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${e.description}</div>
+              <div class="text-muted">${e.category} • <span class="nowrap">${e.date}</span></div>
+            </div>
+          </div>
+          <div style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+            <div class="font-display text-red tabular nowrap" style="font-weight:700;font-size:14px;">- ${fmt(e.amount)}</div>
+            <div style="display:flex;gap:4px;">
+              <button class="btn-outline" style="min-height:26px;padding:2px 8px;font-size:11px;" onclick="editExpenseItem('${e.id}')">Edit</button>
+              <button class="btn-outline btn-danger-outline" style="min-height:26px;padding:2px 8px;font-size:11px;" onclick="confirmDeleteExpense('${e.id}')">${t('del')}</button>
+            </div>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function handleExpenseImgUpload(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) { showToast('Please select a valid image file'); return; }
+  if (file.size > 10 * 1024 * 1024) { showToast('Image too large (max 10MB)'); return; }
+
+  const r = new FileReader();
+  r.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1024;
+      let w = img.width, h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w >= h) { h = Math.round(h * maxDim / w); w = maxDim; }
+        else { w = Math.round(w * maxDim / h); h = maxDim; }
+      }
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      pendingExpPreview = c.toDataURL('image/jpeg', 0.78);
+      pendingExpRemoved = false;
+      c.toBlob((blob) => {
+        pendingExpBlob = blob;
+      }, 'image/jpeg', 0.78);
+      renderApp(false);
+    };
+    img.src = e.target.result;
+  };
+  r.readAsDataURL(file);
+}
+
+function clearExpensePhoto() {
+  pendingExpBlob = null;
+  pendingExpPreview = '';
+  pendingExpRemoved = true;
+  renderApp(false);
+}
+
+function editExpenseItem(id) {
+  uiState.editExpenseId = id;
+  pendingExpBlob = null;
+  pendingExpPreview = '';
+  pendingExpRemoved = false;
+  renderApp(false);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function cancelEditExpense() {
+  uiState.editExpenseId = '';
+  pendingExpBlob = null;
+  pendingExpPreview = '';
+  pendingExpRemoved = false;
+  renderApp(false);
+}
+
+function openExpensePhotoModal(id) {
+  const e = erp.expenses.find(x => x.id === id);
+  if (!e || !e.photoUrl) return;
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display">${e.id} • Receipt Photo</strong>
+      <button class="btn-outline" onclick="closeModal()">✕</button>
+    </div>
+    <img src="${e.photoUrl}" alt="Expense Receipt" style="width:100%;max-height:70vh;object-fit:contain;border-radius:12px;" />
+    <div class="text-muted">${e.description} • <strong class="text-red">${fmt(e.amount)}</strong></div>
+  `);
+}
+
+async function submitExpenseForm() {
   const branchId = document.getElementById('expBranch').value;
   const category = document.getElementById('expCat').value;
   const description = document.getElementById('expDesc').value.trim() || category;
   const amount = parseFloat(document.getElementById('expAmt').value) || 0;
   const expDate = (document.getElementById('expDate')?.value || todayDate()) + ' ' + new Date().toTimeString().slice(0, 5);
   if (amount <= 0) { showToast('Enter a valid amount'); return; }
-  const id = 'EXP-' + String(101 + erp.expenses.length);
-  erp.expenses.unshift({ id, date: expDate, branchId, category, description, amount, method: 'Cash', recordedBy: currentUser().name });
-  const br = erp.branches.find(b => b.id === branchId);
-  if (br) br.cashBalance = Number(br.cashBalance || 0) - amount;
-  erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Expense', amount: -amount, person: currentUser().name, holder: br ? br.name : branchId, branchId, note: description });
-  logAudit(`Logged expense ${id}: ${fmt(amount)}`);
-  showToast(`Expense (${fmt(amount)}) saved`);
+
+  const btn = document.getElementById('expSubmitBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+
+  const isEdit = Boolean(uiState.editExpenseId);
+  const existing = isEdit ? erp.expenses.find(x => x.id === uiState.editExpenseId) : null;
+  const id = existing ? existing.id : ('EXP-' + String(101 + erp.expenses.length));
+
+  let photoUrl = existing ? (existing.photoUrl || '') : '';
+  let photoPath = existing ? (existing.photoPath || '') : '';
+
+  if (pendingExpRemoved) {
+    if (photoPath && window.deleteExpensePhoto) await window.deleteExpensePhoto(photoPath);
+    photoUrl = '';
+    photoPath = '';
+  }
+
+  if (pendingExpBlob) {
+    const uidOrKey = window._activeAccountKey || (currentUser() ? currentUser().id : '');
+    if (uidOrKey && window.uploadExpensePhoto) {
+      try {
+        const res = await window.uploadExpensePhoto(uidOrKey, id, pendingExpBlob);
+        if (res) {
+          photoUrl = res.photoUrl;
+          photoPath = res.photoPath;
+        }
+      } catch (err) {
+        photoUrl = pendingExpPreview || '';
+      }
+    } else {
+      photoUrl = pendingExpPreview || '';
+    }
+  }
+
+  if (existing) {
+    const oldBr = erp.branches.find(b => b.id === existing.branchId);
+    if (oldBr) oldBr.cashBalance = Number(oldBr.cashBalance || 0) + Number(existing.amount || 0);
+    existing.date = expDate;
+    existing.branchId = branchId;
+    existing.category = category;
+    existing.description = description;
+    existing.amount = amount;
+    existing.photoUrl = photoUrl;
+    existing.photoPath = photoPath;
+    const newBr = erp.branches.find(b => b.id === branchId);
+    if (newBr) newBr.cashBalance = Number(newBr.cashBalance || 0) - amount;
+    logAudit(`Updated expense ${id}: ${fmt(amount)}`);
+    showToast(`Expense ${id} updated`);
+  } else {
+    erp.expenses.unshift({
+      id, date: expDate, branchId, category, description, amount,
+      method: 'Cash', recordedBy: currentUser().name,
+      photoUrl, photoPath
+    });
+    const br = erp.branches.find(b => b.id === branchId);
+    if (br) br.cashBalance = Number(br.cashBalance || 0) - amount;
+    erp.cashLedger.unshift({ id: 'CSH-' + (erp.cashLedger.length + 10), date: nowStr(), type: 'Expense', amount: -amount, person: currentUser().name, holder: br ? br.name : branchId, branchId, note: description });
+    logAudit(`Logged expense ${id}: ${fmt(amount)}`);
+    showToast(`Expense (${fmt(amount)}) saved`);
+  }
+
+  uiState.editExpenseId = '';
+  pendingExpBlob = null;
+  pendingExpPreview = '';
+  pendingExpRemoved = false;
   renderApp(true);
 }
 

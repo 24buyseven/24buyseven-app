@@ -145,13 +145,16 @@ async function initFirebase() {
   try {
     const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js');
     const { getFirestore, doc, setDoc, getDoc, getDocs, collection, onSnapshot, enableIndexedDbPersistence } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js');
-    const { getAuth, GoogleAuthProvider, EmailAuthProvider, reauthenticateWithCredential, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
+    const { getAuth, GoogleAuthProvider, EmailAuthProvider, reauthenticateWithCredential, setPersistence, browserLocalPersistence, signInWithPopup, signInWithRedirect, getRedirectResult, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
+    const { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-storage.js');
 
     const app = getApps().length ? getApps()[0] : initializeApp(config);
     _db = getFirestore(app);
+    const _storage = getStorage(app);
     await enableIndexedDbPersistence(_db).catch(() => {});
 
     _authInstance = getAuth(app);
+    await setPersistence(_authInstance, browserLocalPersistence).catch(() => {});
     _docFn = doc;
     _setDocFn = setDoc;
     _getDocFn = getDoc;
@@ -161,19 +164,44 @@ async function initFirebase() {
     window._fbSyncState.hasCloud = true;
     setSyncStatus('Live Cloud', 'live');
 
+    getRedirectResult(_authInstance).then((res) => {
+      if (res && res.user && window.onFirebaseRedirectUser) {
+        window.onFirebaseRedirectUser(res.user);
+      }
+    }).catch((err) => {
+      if (err && window.onFirebaseRedirectError) window.onFirebaseRedirectError(err);
+    });
+
     window.firebaseGoogleSignIn = async () => {
+      await setPersistence(_authInstance, browserLocalPersistence);
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
-      const cred = await signInWithPopup(_authInstance, provider);
-      return cred.user;
+      try {
+        const cred = await signInWithPopup(_authInstance, provider);
+        return cred.user;
+      } catch (err) {
+        if (
+          err && (
+            err.code === 'auth/popup-blocked' ||
+            err.code === 'auth/operation-not-supported-in-this-environment' ||
+            err.code === 'auth/cancelled-popup-request'
+          )
+        ) {
+          await signInWithRedirect(_authInstance, provider);
+          return null;
+        }
+        throw err;
+      }
     };
 
     window.firebaseEmailSignUp = async (email, password) => {
+      await setPersistence(_authInstance, browserLocalPersistence);
       const cred = await createUserWithEmailAndPassword(_authInstance, email, password);
       return cred.user;
     };
 
     window.firebaseEmailSignIn = async (email, password) => {
+      await setPersistence(_authInstance, browserLocalPersistence);
       const cred = await signInWithEmailAndPassword(_authInstance, email, password);
       return cred.user;
     };
@@ -198,7 +226,40 @@ async function initFirebase() {
       return false;
     };
 
+    window.uploadExpensePhoto = async (uidOrKey, expenseId, blob) => {
+      const uid = (_authInstance && _authInstance.currentUser && _authInstance.currentUser.uid) || uidOrKey;
+      if (!_storage || !uid || !blob) return null;
+      const photoPath = `users/${uid}/expenses/${expenseId}.jpg`;
+      const storageRef = ref(_storage, photoPath);
+      await uploadBytes(storageRef, blob, { contentType: 'image/jpeg' });
+      const photoUrl = await getDownloadURL(storageRef);
+      return { photoUrl, photoPath };
+    };
+
+    window.deleteExpensePhoto = async (photoPath) => {
+      if (!_storage || !photoPath) return;
+      try {
+        await deleteObject(ref(_storage, photoPath));
+      } catch (err) {
+        if (!err || err.code !== 'storage/object-not-found') {
+          console.warn('Storage delete failed:', err);
+        }
+      }
+    };
+
+    window.unbindAccountFirebaseSync = () => {
+      clearTimeout(_pushTimer);
+      clearInterval(_presenceTimer);
+      _presenceTimer = null;
+      if (_unsubSnapshot) { try { _unsubSnapshot(); } catch (e) {} _unsubSnapshot = null; }
+      if (_unsubPresence) { try { _unsubPresence(); } catch (e) {} _unsubPresence = null; }
+      if (_unsubRegistry) { try { _unsubRegistry(); } catch (e) {} _unsubRegistry = null; }
+      _dbRef = null;
+      _currentAccountKey = '';
+    };
+
     window.firebaseSignOut = async () => {
+      window.unbindAccountFirebaseSync();
       try { await signOut(_authInstance); } catch (e) {}
     };
 

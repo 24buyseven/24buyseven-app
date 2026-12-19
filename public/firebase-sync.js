@@ -91,6 +91,7 @@ function extractSyncPayload(state, meta = {}) {
     users: safeUsers,
     settings: state.settings || {},
     auditLogs: (state.auditLogs || []).slice(0, 150),
+    backupHistory: (state.backupHistory || []).slice(0, 10),
     updatedAt: new Date().toISOString(),
     updatedBy: meta.updatedBy || 'system',
     updatedByRole: meta.updatedByRole || 'admin'

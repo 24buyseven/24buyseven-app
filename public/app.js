@@ -1228,6 +1228,7 @@ const ADVANCE_MODULES = [
   { id: 'investors', key: 'investors', ico: ico('briefcase', 18), title: 'Investors & Cash', sub: 'Shareholders & custody', roles: ['admin'] },
   { id: 'marketing', key: 'marketing', ico: ico('mail', 18), title: 'Email Marketing', sub: 'Newsletter & subscribers', roles: ['admin', 'branch_manager'] },
   { id: 'users', key: 'users', ico: ico('shield', 18), title: 'Users & Activity', sub: 'Roles & audit trail', roles: ['admin'] },
+  { id: 'backup', key: 'backup', ico: ico('box', 18), title: 'Backup & Restore', sub: 'Import / Export ZIP & CSV', roles: ['admin', 'branch_manager', 'inventory_manager'] },
   { id: 'settings', key: 'settings', ico: ico('settings', 18), title: 'Brand & Settings', sub: 'Logo, currency & info', roles: ['admin'] }
 ];
 
@@ -1328,6 +1329,7 @@ function renderApp(shouldSave = true) {
     case 'investors': c.innerHTML = window.renderInvestorsModule(); break;
     case 'marketing': c.innerHTML = renderMarketing(); break;
     case 'users': c.innerHTML = window.renderUsersModule(); break;
+    case 'backup': c.innerHTML = window.renderBackupModule(); break;
     case 'settings': c.innerHTML = window.renderSettingsModule(); break;
     case 'portal_customer': c.innerHTML = window.renderCustomerPortal(); break;
     case 'portal_supplier': c.innerHTML = window.renderSupplierPortal(); break;
@@ -1636,7 +1638,10 @@ function renderReport() {
     <div class="card">
       <div class="card-header">
         <h2 class="card-title">Sales History</h2>
-        <button class="btn-ghost" style="padding:2px 6px;font-size:12px;" onclick="navigate('sales')">Show all ›</button>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn-outline" style="min-height:28px;padding:3px 9px;font-size:11px;" onclick="exportBusinessPackage('reports')">Export Report</button>
+          <button class="btn-ghost" style="padding:2px 6px;font-size:12px;" onclick="navigate('sales')">Show all ›</button>
+        </div>
       </div>
       ${days.length === 0 ? `
         <div class="text-muted" style="text-align:center;padding:16px 8px;">No sales in selected date range.</div>
@@ -2069,9 +2074,13 @@ function renderSales() {
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <span class="font-display nowrap" style="font-weight:700;font-size:14px;">Recent • ${branchSales.length} sales</span>
-        ${branchSales.length > 0 ? `
-          <button class="btn-outline btn-danger-outline" style="padding:4px 10px;min-height:28px;font-size:11px;" onclick="confirmClearHistory('sales')">Clear History</button>
-        ` : ''}
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <button class="btn-outline" style="padding:4px 9px;min-height:28px;font-size:11px;" onclick="exportBusinessPackage('sales')">Export Sales</button>
+          <button class="btn-outline" style="padding:4px 9px;min-height:28px;font-size:11px;" onclick="openImportFilePicker('sales')">Import Sales</button>
+          ${branchSales.length > 0 ? `
+            <button class="btn-outline btn-danger-outline" style="padding:4px 10px;min-height:28px;font-size:11px;" onclick="confirmClearHistory('sales')">Clear History</button>
+          ` : ''}
+        </div>
       </div>
       <div class="chip-row" style="padding:0;">
         ${['ALL', 'Paid', 'Unpaid', 'Online', 'Offline'].map(f => `
@@ -2734,7 +2743,13 @@ function renderStock() {
         <div class="kpi-value tabular">${canProfit ? fmt(totalCost) : 'Hidden'}</div>
         <div class="kpi-sub text-gold">${totalUnits} units • ${erp.products.length} items</div>
       </div>
-      <button class="btn-primary" style="padding:8px 14px;" onclick="openProductModal(null)">+ Add Item</button>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end;">
+        <button class="btn-primary" style="padding:8px 14px;" onclick="openProductModal(null)">+ Add Item</button>
+        <div style="display:flex;gap:6px;">
+          <button class="btn-outline" style="min-height:28px;padding:3px 9px;font-size:11px;" onclick="exportBusinessPackage('stock')">Export Stock</button>
+          <button class="btn-outline" style="min-height:28px;padding:3px 9px;font-size:11px;" onclick="openImportFilePicker('stock')">Import Stock</button>
+        </div>
+      </div>
     </div>
 
     <div class="grid-2">

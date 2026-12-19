@@ -950,6 +950,20 @@ window.renderSettingsModule = function() {
         <button class="btn-primary" onclick="saveSettings()">Save Brand Settings</button>
       </div>
     </div>
+
+    <div class="card" style="max-width:720px;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Universal Backup, Import &amp; Export</h2>
+          <div class="text-muted">Export complete business data (ZIP/JSON/CSV + images) or restore on another device</div>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button class="btn-primary" onclick="exportBusinessPackage('full')">Export Complete Data</button>
+        <button class="btn-outline" onclick="openImportFilePicker('full')">Import Business Data</button>
+      </div>
+      <button class="btn-ghost w-full" style="margin-top:6px;color:var(--gold);" onclick="navigate('backup')">Open Full Backup &amp; Restore Hub →</button>
+    </div>
   `;
 };
 

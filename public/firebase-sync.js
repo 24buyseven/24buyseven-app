@@ -169,9 +169,24 @@ async function initFirebase() {
       }
     });
 
+    let _boundAuthUid = '';
+
     onAuthStateChanged(_authInstance, (fbUser) => {
-      if (fbUser && fbUser.email && window.onFirebaseAuthRestored) {
-        window.onFirebaseAuthRestored(fbUser);
+      if (fbUser && fbUser.email) {
+        const normEmail = fbUser.email.trim().toLowerCase();
+        if (window.onFirebaseAuthRestored) {
+          window.onFirebaseAuthRestored({ ...fbUser, email: normEmail });
+        }
+        if (window._activeAccountKey && _boundAuthUid !== fbUser.uid && window.bindAccountFirebaseSync) {
+          window.bindAccountFirebaseSync(window._activeAccountKey, true);
+          if (window.pullFromFirebaseNow) window.pullFromFirebaseNow().catch(() => {});
+        }
+      } else {
+        _boundAuthUid = '';
+        if (window._activeAccountKey) {
+          window._fbSyncState.error = 'Sign in required for cloud sync';
+          setSyncStatus('Auth Required • Sign In', 'queued');
+        }
       }
     });
 
@@ -259,6 +274,9 @@ async function initFirebase() {
       if (_unsubRegistry) { try { _unsubRegistry(); } catch (e) {} _unsubRegistry = null; }
       _dbRef = null;
       _currentAccountKey = '';
+      _boundAuthUid = '';
+      _lastPushIso = '';
+      window._pendingPushState = null;
     };
 
     window.firebaseSignOut = async () => {
@@ -268,6 +286,7 @@ async function initFirebase() {
 
     window.updateSessionPresence = async (status = 'online') => {
       if (!_db || !_docFn || !_setDocFn || !_currentAccountKey) return;
+      if (!_authInstance || !_authInstance.currentUser) return;
       const sid = getClientSessionId();
       const u = (typeof window.currentUser === 'function') ? window.currentUser() : null;
       if (!u && status === 'online') return;
@@ -296,10 +315,15 @@ async function initFirebase() {
       notifySyncUI();
     };
 
-    window.bindAccountFirebaseSync = (accountKey) => {
+    window.bindAccountFirebaseSync = (accountKey, forceRebind = false) => {
       if (!_db || !_docFn || !_onSnapshotFn) return;
+      const fbCur = _authInstance && _authInstance.currentUser;
+      if (!fbCur) {
+        setSyncStatus('Auth Required • Sign In', 'queued');
+        return;
+      }
       const key = (accountKey || 'main').trim() || 'main';
-      if (_unsubSnapshot && _currentAccountKey === key && _dbRef) return;
+      if (!forceRebind && _unsubSnapshot && _currentAccountKey === key && _boundAuthUid === fbCur.uid && _dbRef) return;
       if (_unsubSnapshot) {
         try { _unsubSnapshot(); } catch (e) {}
         _unsubSnapshot = null;
@@ -315,6 +339,7 @@ async function initFirebase() {
       clearInterval(_presenceTimer);
 
       _currentAccountKey = key;
+      _boundAuthUid = fbCur.uid;
       _dbRef = _docFn(_db, 'shops', key);
       _unsubSnapshot = _onSnapshotFn(_dbRef, (snap) => {
         if (!snap.exists()) return;
@@ -323,13 +348,15 @@ async function initFirebase() {
         if (data.updatedAt && data.updatedAt === _lastPushIso) return;
         window._fbSyncState.lastSyncAt = data.updatedAt || new Date().toISOString();
         window._fbSyncState.lastUpdatedBy = maskSyncUser(data.updatedBy);
+        window._fbSyncState.error = '';
         setSyncStatus('Live Cloud', 'live');
         if (window.applyRemoteState) {
           window.applyRemoteState(data, key);
         }
       }, (err) => {
-        window._fbSyncState.error = err && err.message ? err.message : 'Sync listener error';
-        setSyncStatus('Offline Queued', 'queued');
+        console.error('[24BuySeven Sync Listener Error]', err);
+        window._fbSyncState.error = err && (err.code || err.message) ? `${err.code || ''} ${err.message || ''}`.trim() : 'Sync listener error';
+        setSyncStatus(err && err.code === 'permission-denied' ? 'Permission Denied • Sign In' : 'Offline Queued', 'queued');
       });
 
       // Live concurrent session presence listener
@@ -454,7 +481,12 @@ async function initFirebase() {
     };
 
     window.pushToFirebase = (state, meta = {}) => {
-      if (!_dbRef || !_setDocFn || !_db) return;
+      if (!_db || !_setDocFn) return;
+      if (!_dbRef || !_authInstance || !_authInstance.currentUser) {
+        window._pendingPushState = { state, meta };
+        setSyncStatus('Auth Required • Sign In', 'queued');
+        return;
+      }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         window._pendingPushState = { state, meta };
         setSyncStatus('Offline • Pending', 'queued');
@@ -483,25 +515,48 @@ async function initFirebase() {
           window._fbSyncState.error = '';
           setSyncStatus('Live Cloud', 'live');
         } catch (err) {
+          console.error('[24BuySeven Push Error]', err);
           window._pendingPushState = { state, meta };
-          window._fbSyncState.error = err && err.message ? err.message : 'Write failed';
+          window._fbSyncState.error = err && (err.code || err.message) ? `${err.code || ''} ${err.message || ''}`.trim() : 'Write failed';
           setSyncStatus('Sync Failed • Retry', 'queued');
+          if (err && err.code === 'permission-denied' && window.showToast) {
+            window.showToast('Cloud sync permission denied. Please sign in again.');
+          }
         }
       }, 150);
     };
 
     window.pullFromFirebaseNow = async () => {
       if (!_dbRef || !_getDocFn) return false;
+      if (!_authInstance || !_authInstance.currentUser) return false;
       const snap = await _getDocFn(_dbRef);
       if (snap.exists() && window.applyRemoteState) {
         const data = snap.data();
         window._fbSyncState.lastSyncAt = data.updatedAt || new Date().toISOString();
         window._fbSyncState.lastUpdatedBy = maskSyncUser(data.updatedBy);
+        window._fbSyncState.error = '';
         window.applyRemoteState(data, _currentAccountKey);
         setSyncStatus('Live Cloud', 'live');
         return true;
       }
       return false;
+    };
+
+    window.retryFirebaseSync = async () => {
+      if (!_authInstance || !_authInstance.currentUser) {
+        if (window.showToast) window.showToast('Please sign in to sync with cloud.');
+        return false;
+      }
+      if (window._activeAccountKey) {
+        window.bindAccountFirebaseSync(window._activeAccountKey, true);
+      }
+      if (window._pendingPushState && window.pushToFirebase) {
+        const pending = window._pendingPushState;
+        window._pendingPushState = null;
+        window.pushToFirebase(pending.state, pending.meta);
+        return true;
+      }
+      return window.pullFromFirebaseNow ? window.pullFromFirebaseNow() : false;
     };
 
     window.recordUserActivity = async (info = {}) => {

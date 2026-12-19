@@ -37,12 +37,12 @@ service cloud.firestore {
         || (shopId.matches('^_presence_.*') && ownsAccount(shopId.replace('^_presence_', '')))
         || (isSignedIn() && request.auth.token.email != null && shopId == teamDocKey())
         || (shopId == '_user_registry' && isMainOwner())
-        || (shopId == '_marketing_subscribers' && isMainOwner());
+        || ((shopId == '_marketing_subscribers' || shopId == '_email_marketing') && isMainOwner());
 
       allow write: if ownsAccount(shopId)
         || (shopId.matches('^_presence_.*') && ownsAccount(shopId.replace('^_presence_', '')))
         || (isSignedIn() && shopId.matches('^_team_.*') && isMainOwner())
-        || (isSignedIn() && (shopId == '_user_registry' || shopId == '_marketing_subscribers'));
+        || (isSignedIn() && (shopId == '_user_registry' || shopId == '_marketing_subscribers' || shopId == '_email_marketing'));
     }
 
     // PUBLIC Marketplace Shop Profiles (Explicitly public fields only)

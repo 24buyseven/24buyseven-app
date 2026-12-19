@@ -276,7 +276,7 @@
         amount: amtM ? Number(amtM[1]) : null,
         category: catM ? catM[1].trim() : 'Operations',
         description: catM ? catM[1].trim() : 'Shop expense',
-        date: new Date().toISOString().slice(0, 10),
+        date: (window.todayDate ? window.todayDate() : new Date().toLocaleDateString('en-CA')),
         photoUrl: (att && att.isImage) ? att.dataUrl : ''
       };
       return finalizeAddExpenseIntent(params, cur);
@@ -506,7 +506,7 @@ Known products: ${prods || 'none'}. Never invent unreadable OCR values.`;
       return `Opened latest invoice ${latest.id} (${cur} ${Number(latest.totalAmount || 0).toLocaleString()}, ${latest.customerName || 'Customer'}).`;
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = (window.todayDate ? window.todayDate() : new Date().toLocaleDateString('en-CA'));
     const todaySales = (st.sales || []).filter(s => s.date === today);
     const todayRev = todaySales.reduce((s, x) => s + Number(x.totalAmount || 0), 0);
     return `Today (${today}) Summary:\n• Sales: ${todaySales.length} order(s) totaling ${cur} ${todayRev.toLocaleString()}\n• Active Products: ${(st.products || []).length}\n• Branches: ${(st.branches || []).length}`;
@@ -615,7 +615,7 @@ Known products: ${prods || 'none'}. Never invent unreadable OCR values.`;
         const expId = 'EXP-' + Date.now().toString(36).toUpperCase();
         st.expenses.unshift({
           id: expId,
-          date: c.params.date || new Date().toISOString().slice(0, 10),
+          date: c.params.date || (window.todayDate ? window.todayDate() : new Date().toLocaleDateString('en-CA')),
           branchId: brId,
           category: c.params.category || 'Operations',
           description: c.params.description || 'Shop Expense',
@@ -639,7 +639,7 @@ Known products: ${prods || 'none'}. Never invent unreadable OCR values.`;
         }
         st.sales.unshift({
           id: invId,
-          date: new Date().toISOString().slice(0, 10),
+          date: (window.todayDate ? window.todayDate() : new Date().toLocaleDateString('en-CA')),
           time: new Date().toTimeString().slice(0, 5),
           branchId: brId,
           channel: 'Offline',

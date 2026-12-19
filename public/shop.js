@@ -538,7 +538,7 @@
             }
           });
           st.sales.unshift({
-            id: invoiceId, date: new Date().toISOString().slice(0, 10), time: new Date().toTimeString().slice(0, 5),
+            id: invoiceId, date: window.todayDate ? window.todayDate() : new Date().toLocaleDateString('en-CA'), time: new Date().toTimeString().slice(0, 5),
             branchId: st.branches[0]?.id || 'BR-01', channel: 'Online', customerId: buyerUid, customerName: name,
             salesperson: '24BuySeven Shop', method, totalAmount, amountPaid: 0, discount: 0, tax: 0, status: order.paymentStatus, items
           });

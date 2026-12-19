@@ -185,11 +185,18 @@ function backfillLegacyLocalData(accountKey) {
 function saveERP() {
   if (!window._activeAccountKey) return;
   try { localStorage.setItem(storageKeyForAccount(window._activeAccountKey), JSON.stringify(erp)); } catch (e) {}
-  if (_isApplyingRemote || !window._initialCloudPulled) return;
+  if (_isApplyingRemote) return;
   const u = currentUser();
+  const meta = u ? { updatedBy: u.email || u.name, updatedByRole: u.role } : { updatedBy: 'system', updatedByRole: 'admin' };
   const canPush = u && ['admin', 'branch_manager', 'inventory_manager', 'cashier'].includes(u.role);
-  if (window.pushToFirebase && canPush) {
-    window.pushToFirebase(erp, { updatedBy: u.email || u.name, updatedByRole: u.role });
+  if (canPush) {
+    if (!window._initialCloudPulled) {
+      if (window._fbSyncState && window._fbSyncState.hasCloud) {
+        window._pendingPushState = { state: erp, meta };
+      }
+    } else if (window.pushToFirebase) {
+      window.pushToFirebase(erp, meta);
+    }
   }
   if (window.syncSellerMarketplace && u && ['admin', 'branch_manager', 'inventory_manager'].includes(u.role)) {
     window.syncSellerMarketplace(erp);
@@ -612,11 +619,15 @@ function fmt(n) {
   const converted = Number(n || 0) * rate;
   return `${cur}\u00A0${converted.toLocaleString('en-AE', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
+function localDateStr(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 function nowStr() {
   const d = new Date();
-  return d.toISOString().slice(0, 10) + ' ' + d.toTimeString().slice(0, 5);
+  return localDateStr(d) + ' ' + d.toTimeString().slice(0, 5);
 }
-function todayDate() { return new Date().toISOString().slice(0, 10); }
+function todayDate() { return localDateStr(new Date()); }
+window.todayDate = todayDate;
 function currentUser() { return erp.users.find(u => u.id === erp.currentUserId) || null; }
 function roleMeta() {
   const u = currentUser();
@@ -841,13 +852,17 @@ async function activateAccountSession(accountKey, userObj) {
   renderApp(false);
 
   if (window.bindAccountFirebaseSync) {
-    window.bindAccountFirebaseSync(accountKey);
+    window.bindAccountFirebaseSync(accountKey, true);
     if (window.pullFromFirebaseNow) {
       try {
         const hadCloud = await window.pullFromFirebaseNow();
         if (!hadCloud) {
           window._initialCloudPulled = true;
           saveERP();
+        } else if (window._pendingPushState && window.pushToFirebase) {
+          const pending = window._pendingPushState;
+          window._pendingPushState = null;
+          window.pushToFirebase(pending.state, pending.meta);
         }
       } catch (e) {
         window._initialCloudPulled = true;
@@ -879,8 +894,23 @@ window.onFirebaseRedirectError = function(err) {
 
 window.onFirebaseAuthRestored = function(fbUser) {
   if (!fbUser || !fbUser.email) return;
+  const normEmail = fbUser.email.trim().toLowerCase();
   if (!window._activeAccountKey) {
-    completeGoogleLogin(fbUser.email, fbUser.displayName, fbUser.uid);
+    completeGoogleLogin(normEmail, fbUser.displayName, fbUser.uid);
+  } else if (window.bindAccountFirebaseSync) {
+    window.bindAccountFirebaseSync(window._activeAccountKey, true);
+    if (window.pullFromFirebaseNow) {
+      window.pullFromFirebaseNow().then((hadCloud) => {
+        if (!hadCloud && !window._initialCloudPulled) {
+          window._initialCloudPulled = true;
+          saveERP();
+        } else if (window._pendingPushState && window.pushToFirebase) {
+          const p = window._pendingPushState;
+          window._pendingPushState = null;
+          window.pushToFirebase(p.state, p.meta);
+        }
+      }).catch(() => {});
+    }
   }
 };
 
@@ -998,8 +1028,13 @@ function confirmGoogleSignIn() {
   completeGoogleLogin(email);
 }
 
-function openSyncStatusModal() {
+async function openSyncStatusModal() {
   const st = window._fbSyncState || { mode: 'local', label: 'Local Live' };
+  if ((st.mode === 'queued' || st.error) && window.retryFirebaseSync) {
+    showToast('Retrying cloud sync...');
+    await window.retryFirebaseSync();
+    return;
+  }
   const extra = st.error ? ` (${st.error})` : '';
   showToast(`Sync Status: ${st.label}${extra}`);
 }
@@ -1026,12 +1061,13 @@ async function handleLogin() {
     try {
       const fbUser = await window.firebaseEmailSignIn(id, pass);
       if (fbUser && fbUser.email) {
-        let accountKey = window.getAccountKey(fbUser.email);
+        const normEmail = fbUser.email.trim().toLowerCase();
+        let accountKey = window.getAccountKey(normEmail);
         let role = 'admin';
         let branchId = 'ALL';
-        let name = fbUser.displayName || fbUser.email.split('@')[0];
-        if (window.resolveBusinessAccountForEmail && !window.isMainOwnerEmail(fbUser.email)) {
-          const team = await window.resolveBusinessAccountForEmail(fbUser.email);
+        let name = fbUser.displayName || normEmail.split('@')[0];
+        if (window.resolveBusinessAccountForEmail && !window.isMainOwnerEmail(normEmail)) {
+          const team = await window.resolveBusinessAccountForEmail(normEmail);
           if (team && team.businessKey) {
             accountKey = team.businessKey;
             role = team.role || 'cashier';
@@ -1039,24 +1075,27 @@ async function handleLogin() {
             if (team.name) name = team.name;
           }
         }
-        const userObj = { id: fbUser.uid, name, email: fbUser.email, phone: '', role, branchId };
-        saveLocalAccountRecord(fbUser.email, { ...userObj, accountKey });
+        const userObj = { id: fbUser.uid, name, email: normEmail, phone: '', role, branchId };
+        saveLocalAccountRecord(normEmail, { ...userObj, accountKey });
         recordAuthActivity('Sign In', userObj, 'Email');
         activateAccountSession(accountKey, userObj);
         return;
       }
     } catch (e) {
       const code = e && e.code ? e.code : '';
-      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
-        showToast('Incorrect email or password. Please check and try again.');
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential' || code === 'auth/user-not-found') {
+        showToast('Incorrect email or password (or this email uses Continue with Google / Forgot Password).');
         return;
       }
-      // If user not found in Firebase yet, check local registry below
+      if (code === 'auth/too-many-requests') {
+        showToast('Too many login attempts. Try again shortly or use Continue with Google.');
+        return;
+      }
     }
   }
 
-  // 2. Check Main Owner local credentials
-  if (window.isMainOwnerEmail(id) || id === '+971502470000') {
+  // 2. Check Main Owner local credentials (offline/local fallback only)
+  if (!window._fbSyncState?.hasCloud && (window.isMainOwnerEmail(id) || id === '+971502470000')) {
     const mainState = loadAccountERP('main');
     const mainU = mainState.users.find(x => window.isMainOwnerEmail(x.email));
     if (mainU && mainU.passwordHash === pass) {
@@ -1066,18 +1105,20 @@ async function handleLogin() {
     }
   }
 
-  // 3. Check local isolated accounts registry
-  const accounts = getLocalAccounts();
-  const matched = Object.values(accounts).find(a =>
-    ((a.email && a.email.toLowerCase() === id) || (a.phone && a.phone.toLowerCase() === id)) && a.passwordHash === pass
-  );
-  if (matched) {
-    if (window.firebaseEmailSignUp && matched.email && matched.email.includes('@') && pass.length >= 6) {
-      window.firebaseEmailSignUp(matched.email, pass).catch(() => {});
+  // 3. Check local isolated accounts registry (offline/local fallback only)
+  if (!window._fbSyncState?.hasCloud || !id.includes('@')) {
+    const accounts = getLocalAccounts();
+    const matched = Object.values(accounts).find(a =>
+      ((a.email && a.email.toLowerCase() === id) || (a.phone && a.phone.toLowerCase() === id)) && a.passwordHash === pass
+    );
+    if (matched) {
+      if (window.firebaseEmailSignUp && matched.email && matched.email.includes('@') && pass.length >= 6) {
+        window.firebaseEmailSignUp(matched.email, pass).catch(() => {});
+      }
+      recordAuthActivity('Sign In', matched, 'Email');
+      activateAccountSession(matched.accountKey || window.getAccountKey(matched.email || matched.phone), matched);
+      return;
     }
-    recordAuthActivity('Sign In', matched, 'Email');
-    activateAccountSession(matched.accountKey || window.getAccountKey(matched.email || matched.phone), matched);
-    return;
   }
 
   showToast('Invalid email/phone or password');
@@ -1119,7 +1160,10 @@ async function handleRegister() {
         showToast('Password must be at least 6 characters.');
         return;
       }
-      // For auth/operation-not-allowed or network issues, continue with local account creation
+      if (window._fbSyncState && window._fbSyncState.hasCloud) {
+        showToast('Cloud registration failed: ' + (e.message || code));
+        return;
+      }
     }
   }
 
@@ -1217,6 +1261,8 @@ function logout() {
   if (window.unbindAccountFirebaseSync) window.unbindAccountFirebaseSync();
   localStorage.removeItem(ACTIVE_ACCOUNT_KEY);
   window._activeAccountKey = '';
+  window._initialCloudPulled = false;
+  window._pendingPushState = null;
   pendingImg = '';
   pendingExpBlob = null;
   pendingExpPreview = '';

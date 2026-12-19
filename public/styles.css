@@ -339,37 +339,40 @@ input[type="date"], input[type="month"] {
 /* Main Content Container (Same on Mobile & Desktop) */
 .bx-content {
   width: 100%;
-  padding: 14px 14px 96px;
+  padding: 14px 14px calc(104px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-/* Floating Bottom Pill Navigation (Exact BusinessX 4-Tab Bar) */
+/* Permanent Safe-Area Mobile Bottom Navigation (Add, Sales, Stock, Report, Shop) */
 .bx-bottom-nav {
   position: fixed;
-  bottom: 12px;
+  bottom: max(10px, env(safe-area-inset-bottom, 10px));
   left: 50%;
   transform: translateX(-50%);
-  width: calc(100% - 24px);
-  max-width: 492px;
-  z-index: 35;
+  width: calc(100% - 20px);
+  max-width: 500px;
+  z-index: 40;
+  pointer-events: none;
 }
 .bx-bottom-pill {
-  max-width: 440px;
+  pointer-events: auto;
+  max-width: 480px;
   margin: 0 auto;
-  background: rgba(34, 41, 51, 0.94);
+  background: rgba(34, 41, 51, 0.96);
   backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border: 1px solid rgba(230, 161, 34, 0.3);
   border-radius: 999px;
-  padding: 5px;
+  padding: 4px;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 [data-theme="light"] .bx-bottom-pill {
-  background: rgba(255, 255, 255, 0.96);
+  background: rgba(255, 255, 255, 0.97);
 }
 .bx-pill-btn {
   min-height: 44px;
@@ -382,8 +385,9 @@ input[type="date"], input[type="month"] {
   border: none;
   background: transparent;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 .bx-pill-btn.active {
@@ -391,7 +395,69 @@ input[type="date"], input[type="month"] {
   color: var(--gold-text);
   font-weight: 700;
 }
-.bx-pill-ico { font-size: 15px; line-height: 1.1; }
+.bx-pill-ico { font-size: 15px; line-height: 1.1; display: inline-flex; align-items: center; justify-content: center; }
+@media (max-height: 460px) {
+  .bx-bottom-nav { display: none; }
+}
+
+/* Public Marketplace & Instagram-Inspired Shop Profile */
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (min-width: 640px) {
+  .shop-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.shop-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+.shop-card:hover { border-color: var(--gold); }
+.shop-card-img-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.shop-card-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shop-card-body { padding: 9px 10px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.shop-card-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shop-card-seller { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shop-profile-head {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.shop-profile-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.shop-avatar-lg {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--gold);
+  flex-shrink: 0;
+}
+.shop-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  flex: 1;
+  text-align: center;
+}
+.shop-stat-num { font-family: 'Outfit', sans-serif; font-size: 17px; font-weight: 700; }
+.shop-stat-lbl { font-size: 11px; color: var(--text-muted); }
 
 /* Cards & Grids (BusinessX Sizing) */
 .card {

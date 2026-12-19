@@ -137,7 +137,7 @@ async function initFirebase() {
 
   try {
     const { initializeApp, getApps, deleteApp } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js');
-    const { getFirestore, doc, setDoc, getDoc, getDocs, collection, onSnapshot, runTransaction, enableIndexedDbPersistence } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js');
+    const { getFirestore, doc, setDoc, getDoc, getDocs, deleteDoc, collection, onSnapshot, runTransaction, enableIndexedDbPersistence } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js');
     const { getAuth, GoogleAuthProvider, EmailAuthProvider, reauthenticateWithCredential, setPersistence, browserLocalPersistence, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
     const { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-storage.js');
 
@@ -735,6 +735,131 @@ async function initFirebase() {
       localSlugs[slug] = key;
       try { localStorage.setItem('24buyseven_shop_slugs', JSON.stringify(localSlugs)); } catch (e) {}
       return { ok: true, slug };
+    };
+
+    // --- Public Marketplace Cloud Sync (Strictly separated public fields only) ---
+    window.syncPublicShopAndProducts = async (shopProfile, publishedProducts, unpublishedSkus = []) => {
+      if (!_db || !_docFn || !_setDocFn || !shopProfile || !shopProfile.slug) return;
+      try {
+        await _setDocFn(_docFn(_db, 'public_shops', shopProfile.slug), shopProfile, { merge: true });
+        for (const pub of (publishedProducts || [])) {
+          await _setDocFn(_docFn(_db, 'public_products', pub.pubId), pub, { merge: true });
+        }
+        for (const sku of (unpublishedSkus || [])) {
+          const pubId = `${shopProfile.accountKey}_${sku}`;
+          await deleteDoc(_docFn(_db, 'public_products', pubId)).catch(() => {});
+        }
+      } catch (e) {}
+    };
+
+    window.deletePublicProductInCloud = async (accountKey, sku) => {
+      if (!_db || !_docFn) return;
+      try { await deleteDoc(_docFn(_db, 'public_products', `${accountKey}_${sku}`)); } catch (e) {}
+    };
+
+    window.subscribeMarketplaceCloud = (onShops, onProducts) => {
+      if (!_db || !_onSnapshotFn) return () => {};
+      const u1 = _onSnapshotFn(collection(_db, 'public_shops'), (snap) => {
+        const list = [];
+        snap.forEach(d => list.push(d.data()));
+        if (onShops) onShops(list);
+      }, () => {});
+      const u2 = _onSnapshotFn(collection(_db, 'public_products'), (snap) => {
+        const list = [];
+        snap.forEach(d => list.push(d.data()));
+        if (onProducts) onProducts(list);
+      }, () => {});
+      return () => { try { u1(); } catch (e) {} try { u2(); } catch (e) {} };
+    };
+
+    window.toggleFollowCloud = async (slug, uid, follow) => {
+      if (!_db || !_docFn || !slug || !uid) return;
+      const fid = `${uid}_${slug}`;
+      try {
+        if (follow) {
+          await _setDocFn(_docFn(_db, 'public_follows', fid), { uid, slug, createdAt: new Date().toISOString() });
+        } else {
+          await deleteDoc(_docFn(_db, 'public_follows', fid));
+        }
+        await runTransaction(_db, async (tx) => {
+          const ref = _docFn(_db, 'public_shops', slug);
+          const s = await tx.get(ref);
+          if (!s.exists()) return;
+          const cur = Number(s.data().followersCount || 0);
+          tx.set(ref, { followersCount: Math.max(0, cur + (follow ? 1 : -1)), updatedAt: new Date().toISOString() }, { merge: true });
+        });
+      } catch (e) {}
+    };
+
+    window.commitMarketplaceOrderCloud = async (order, sellerAccountKey, items) => {
+      if (!_db || !_docFn) return { ok: false, error: 'Offline' };
+      try {
+        await runTransaction(_db, async (tx) => {
+          const sellerRef = _docFn(_db, 'shops', sellerAccountKey);
+          const sellerSnap = await tx.get(sellerRef);
+          if (!sellerSnap.exists()) throw new Error('Seller store unavailable');
+          const sellerData = sellerSnap.data();
+          const prods = Array.isArray(sellerData.products) ? [...sellerData.products] : [];
+          const sales = Array.isArray(sellerData.sales) ? [...sellerData.sales] : [];
+          const branches = Array.isArray(sellerData.branches) ? [...sellerData.branches] : [];
+
+          for (const item of items) {
+            const p = prods.find(x => x.sku === item.sku);
+            if (!p) throw new Error(`${item.name} is no longer available`);
+            const totalAvail = Object.values(p.branchStock || {}).reduce((a, b) => a + Number(b || 0), 0);
+            if (totalAvail < item.qty) throw new Error(`Only ${totalAvail} left for ${p.name}`);
+            // Deduct from first available branch(es)
+            let rem = item.qty;
+            Object.keys(p.branchStock || {}).forEach(brId => {
+              if (rem <= 0) return;
+              const avail = Number(p.branchStock[brId] || 0);
+              const take = Math.min(avail, rem);
+              p.branchStock[brId] = avail - take;
+              rem -= take;
+            });
+            p.totalSold = Number(p.totalSold || 0) + item.qty;
+            p.updatedAt = new Date().toISOString();
+          }
+
+          const saleRecord = {
+            id: order.invoiceId,
+            date: order.date.slice(0, 10),
+            time: new Date().toTimeString().slice(0, 5),
+            branchId: branches[0]?.id || 'BR-01',
+            channel: 'Online',
+            customerId: order.buyerUid || 'CUS-MKT',
+            customerName: order.buyerName || 'Marketplace Customer',
+            salesperson: '24BuySeven Shop',
+            method: order.paymentMethod || 'PayPal',
+            totalAmount: order.totalAmount,
+            amountPaid: order.paymentStatus === 'Paid' ? order.totalAmount : 0,
+            discount: 0,
+            tax: 0,
+            status: order.paymentStatus || 'Paid',
+            orderId: order.id,
+            items: items.map(i => ({ sku: i.sku, name: i.name, brand: i.brand || '', qty: i.qty, unitPrice: i.unitPrice, unitCost: i.unitCost || 0 }))
+          };
+          sales.unshift(saleRecord);
+
+          const curVer = Number(sellerData.version || 0);
+          tx.set(sellerRef, { products: prods, sales, version: curVer + 1, updatedAt: new Date().toISOString(), updatedBy: 'Marketplace Order' }, { merge: true });
+
+          // Update public availability flags
+          for (const item of items) {
+            const p = prods.find(x => x.sku === item.sku);
+            const newAvail = Object.values((p && p.branchStock) || {}).reduce((a, b) => a + Number(b || 0), 0);
+            tx.set(_docFn(_db, 'public_products', `${sellerAccountKey}_${item.sku}`), {
+              inStock: newAvail > 0,
+              updatedAt: new Date().toISOString()
+            }, { merge: true });
+          }
+
+          tx.set(_docFn(_db, 'marketplace_orders', order.id), order);
+        });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: (err && err.message) || 'Checkout conflict' };
+      }
     };
 
     // Backfill existing users to Firestore registry in background

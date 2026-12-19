@@ -191,6 +191,9 @@ function saveERP() {
   if (window.pushToFirebase && canPush) {
     window.pushToFirebase(erp, { updatedBy: u.email || u.name, updatedByRole: u.role });
   }
+  if (window.syncSellerMarketplace && u && ['admin', 'branch_manager', 'inventory_manager'].includes(u.role)) {
+    window.syncSellerMarketplace(erp);
+  }
 }
 
 window.applyRemoteState = function(remote, key) {
@@ -782,6 +785,10 @@ function renderAuth() {
         <button class="btn-primary w-full" onclick="handleReset()">Send Password Reset Link</button>
         <button class="btn-outline w-full" onclick="authTab='login'; renderAuth()">Back to Sign In</button>
       `}
+
+      <div style="border-top:1px solid var(--border);padding-top:10px;text-align:center;">
+        <button class="btn-ghost w-full" style="color:var(--gold);font-size:12.5px;" onclick="openPublicShopGuest()">Browse Public Shop Marketplace →</button>
+      </div>
     </div>
   `;
 }
@@ -1227,6 +1234,8 @@ const ADVANCE_MODULES = [
   { id: 'customers', key: 'customers', ico: ico('users', 18), title: 'Customers & Wholesale', sub: 'Retail & bulk accounts', roles: ['admin', 'branch_manager', 'cashier'] },
   { id: 'investors', key: 'investors', ico: ico('briefcase', 18), title: 'Investors & Cash', sub: 'Shareholders & custody', roles: ['admin'] },
   { id: 'marketing', key: 'marketing', ico: ico('mail', 18), title: 'Email Marketing', sub: 'Newsletter & subscribers', roles: ['admin', 'branch_manager'] },
+  { id: 'shop', key: 'shop', ico: ico('store', 18), title: 'Public Shop', sub: 'Marketplace & storefront', roles: ['admin', 'branch_manager', 'inventory_manager', 'cashier'] },
+  { id: 'myshop', key: 'myshop', ico: ico('user', 18), title: 'My Public Shop', sub: 'Instagram-style storefront', roles: ['admin', 'branch_manager'] },
   { id: 'users', key: 'users', ico: ico('shield', 18), title: 'Users & Activity', sub: 'Roles & audit trail', roles: ['admin'] },
   { id: 'backup', key: 'backup', ico: ico('box', 18), title: 'Backup & Restore', sub: 'Import / Export ZIP & CSV', roles: ['admin', 'branch_manager', 'inventory_manager'] },
   { id: 'settings', key: 'settings', ico: ico('settings', 18), title: 'Brand & Settings', sub: 'Logo, currency & info', roles: ['admin'] }
@@ -1301,11 +1310,11 @@ function renderApp(shouldSave = true) {
     `).join('');
   }
 
-  // Bottom 4-Tab Nav (Exact BusinessX Core Tabs: Add, Sales, Stock, Report)
+  // Bottom 5-Tab Nav (Add, Sales, Stock, Report, Shop)
   const mobNav = document.getElementById('mobileBottomNav');
   if (mobNav) {
     mobNav.classList.toggle('hidden', isPortal);
-    ['add', 'sales', 'stock', 'report'].forEach(t => {
+    ['add', 'sales', 'stock', 'report', 'shop'].forEach(t => {
       const btn = document.getElementById('mob-' + t);
       if (btn) btn.classList.toggle('active', erp.activeNav === t);
     });
@@ -1323,6 +1332,11 @@ function renderApp(shouldSave = true) {
     case 'add': c.innerHTML = renderAdd(); break;
     case 'sales': c.innerHTML = renderSales(); break;
     case 'stock': c.innerHTML = renderStock(); break;
+    case 'shop': c.innerHTML = window.renderShopModule ? window.renderShopModule() : ''; break;
+    case 'myshop':
+      c.innerHTML = window.renderShopModule ? window.renderShopModule() : '';
+      if (window.openMyPublicShop) setTimeout(() => window.openMyPublicShop(), 0);
+      break;
     case 'branches': c.innerHTML = renderBranches(); break;
     case 'purchases': c.innerHTML = window.renderPurchasesModule(); break;
     case 'customers': c.innerHTML = window.renderCustomersModule(); break;
@@ -2809,6 +2823,7 @@ function renderStock() {
               <div class="stock-action-row">
                 <button class="btn-outline" onclick="openProductModal('${p.sku}')">${t('edit')}</button>
                 <button class="btn-outline" onclick="openProductDetail('${p.sku}')">Details</button>
+                <button class="btn-outline" style="${p.publishedToShop !== false ? 'border-color:var(--green);color:var(--green);' : ''}" onclick="togglePublishProduct('${p.sku}')">${p.publishedToShop !== false ? 'Live ✓' : 'Publish'}</button>
                 <button class="btn-outline" onclick="openProductDetail('${p.sku}')">${t('print')}</button>
                 <button class="btn-outline btn-danger-outline stock-delete-btn" onclick="confirmDeleteProduct('${p.sku}')">${t('del')}</button>
               </div>
@@ -2819,6 +2834,22 @@ function renderStock() {
     </div>
   `;
 }
+
+function togglePublishProduct(sku) {
+  const p = erp.products.find(x => x.sku === sku);
+  if (!p) return;
+  const isNowLive = p.publishedToShop === false;
+  p.publishedToShop = isNowLive;
+  p.updatedAt = new Date().toISOString();
+  logAudit(`${isNowLive ? 'Published' : 'Unpublished'} ${p.name} (${p.sku}) ${isNowLive ? 'to' : 'from'} Public Shop`);
+  if (!isNowLive && window.deletePublicProductInCloud && erp.currentUser?.accountKey) {
+    window.deletePublicProductInCloud(erp.currentUser.accountKey, p.sku);
+  }
+  saveERP();
+  renderApp(false);
+  showToast(isNowLive ? `${p.name} is Live in Public Shop` : `${p.name} hidden from Public Shop`);
+}
+window.togglePublishProduct = togglePublishProduct;
 
 function confirmDeleteProduct(sku) {
   const p = erp.products.find(x => x.sku === sku);
@@ -2846,6 +2877,9 @@ function deleteProduct(sku) {
   erp.products.splice(idx, 1);
   if (uiState.saleSelectedSku === sku) uiState.saleSelectedSku = erp.products[0]?.sku || '';
   if (uiState.editProductSku === sku) uiState.editProductSku = erp.products[0]?.sku || '';
+  if (window.deletePublicProductInCloud && erp.currentUser?.accountKey) {
+    window.deletePublicProductInCloud(erp.currentUser.accountKey, sku);
+  }
   logAudit(`Deleted product ${sku}: ${removed.name}`);
   closeModal();
   showToast(`Deleted ${sku}`);
@@ -3919,4 +3953,6 @@ document.addEventListener('click', (e) => {
   }
 });
 
-document.addEventListener('DOMContentLoaded', () => renderApp(false));
+document.addEventListener('DOMContentLoaded', () => {
+  if (!window.checkPublicShopHash || !window.checkPublicShopHash()) renderApp(false);
+});

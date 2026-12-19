@@ -31,6 +31,7 @@ service cloud.firestore {
       );
     }
 
+    // PRIVATE Business Workspace (Strictly separated from public marketplace)
     match /shops/{shopId} {
       allow read: if ownsAccount(shopId)
         || (shopId.matches('^_presence_.*') && ownsAccount(shopId.replace('^_presence_', '')))
@@ -44,6 +45,44 @@ service cloud.firestore {
         || (isSignedIn() && (shopId == '_user_registry' || shopId == '_marketing_subscribers'));
     }
 
+    // PUBLIC Marketplace Shop Profiles (Explicitly public fields only)
+    match /public_shops/{shopSlug} {
+      allow read: if true;
+      allow create, update: if isSignedIn() && (
+        ownsAccount(request.resource.data.accountKey) ||
+        (resource != null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followersCount', 'updatedAt']))
+      );
+      allow delete: if isSignedIn() && resource != null && ownsAccount(resource.data.accountKey);
+    }
+
+    // PUBLIC Marketplace Published Products (No purchase prices, profits, or exact stock counts)
+    match /public_products/{pubId} {
+      allow read: if true;
+      allow create, update: if isSignedIn() && ownsAccount(request.resource.data.accountKey);
+      allow delete: if isSignedIn() && resource != null && ownsAccount(resource.data.accountKey);
+    }
+
+    // Public Shop Follows
+    match /public_follows/{followId} {
+      allow read: if true;
+      allow write: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow delete: if isSignedIn() && resource != null && resource.data.uid == request.auth.uid;
+    }
+
+    // Marketplace Orders (Buyer & Seller only)
+    match /marketplace_orders/{orderId} {
+      allow read: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid ||
+        ownsAccount(resource.data.sellerAccountKey)
+      );
+      allow create: if isSignedIn() && request.resource.data.buyerUid == request.auth.uid;
+      allow update: if isSignedIn() && (
+        ownsAccount(resource.data.sellerAccountKey) ||
+        resource.data.buyerUid == request.auth.uid
+      );
+    }
+
+    // UID-scoped collections
     match /users/{userId}/collections/{collectionId} {
       allow read, write: if isSignedIn() && request.auth.uid == userId;
     }

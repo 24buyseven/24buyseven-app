@@ -790,6 +790,8 @@ window.onFirebaseRedirectError = function(err) {
   if (!err) return;
   if (err.code === 'auth/account-exists-with-different-credential') {
     showToast('An account already exists with this email. Sign in with your password first.');
+  } else if (err.code === 'auth/operation-not-allowed') {
+    showToast('Enable Google Sign-In in Firebase Console → Authentication → Sign-in method.');
   } else {
     showToast(err.message || 'Google Sign-In failed.');
   }
@@ -828,6 +830,8 @@ async function handleGoogleSignIn() {
       showToast('Google sign-in was cancelled');
     } else if (e && e.code === 'auth/account-exists-with-different-credential') {
       showToast('An account already exists with this email. Sign in with your password first.');
+    } else if (e && e.code === 'auth/operation-not-allowed') {
+      showToast('Enable Google Sign-In in Firebase Console → Authentication → Sign-in method.');
     } else if (e && e.code === 'auth/popup-blocked') {
       showToast('Pop-up blocked. Redirecting to Google Sign-In...');
     } else {

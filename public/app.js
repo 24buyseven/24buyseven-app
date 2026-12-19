@@ -649,6 +649,22 @@ function navigate(viewId) {
   renderApp(true);
 }
 
+function togglePasswordVisibility(inputId, btn) {
+  const inp = document.getElementById(inputId);
+  if (!inp) return;
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  if (btn) {
+    btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+    btn.innerHTML = ico(show ? 'eyeOff' : 'eye', 16);
+  }
+}
+
+function pwFieldHTML(id, placeholder, extraAttrs = '') {
+  return `<div class="pw-wrap"><input id="${id}" class="input" type="password" placeholder="${placeholder}" ${extraAttrs} /><button type="button" class="pw-eye-btn" onclick="togglePasswordVisibility('${id}', this)" aria-label="Show password" aria-pressed="false">${ico('eye', 16)}</button></div>`;
+}
+
 // --- Auth Gate (No Default Email/Password Prefill + Google Sign-In) ---
 function renderAuth() {
   const s = erp.settings;
@@ -682,7 +698,7 @@ function renderAuth() {
         </div>
         <div>
           <label class="field-label" for="loginPass">Password</label>
-          <input id="loginPass" class="input" type="password" placeholder="Enter your password" autocomplete="current-password" />
+          ${pwFieldHTML('loginPass', 'Enter your password', 'autocomplete="current-password"')}
         </div>
         <button class="btn-primary w-full" onclick="handleLogin()">Sign In</button>
         <div style="display:flex;justify-content:flex-start;align-items:center;">
@@ -703,7 +719,7 @@ function renderAuth() {
         </div>
         <div>
           <label class="field-label" for="regPass">Create Password</label>
-          <input id="regPass" class="input" type="password" placeholder="Create a strong password (min 6 chars)" />
+          ${pwFieldHTML('regPass', 'Create a strong password (min 6 chars)', 'autocomplete="new-password"')}
         </div>
         <button class="btn-primary w-full" onclick="handleRegister()">Create Account</button>
       ` : `
@@ -890,12 +906,23 @@ function recordAuthActivity(action, userObj = {}, provider = 'Email') {
   }
 }
 
-function completeGoogleLogin(emailRaw, displayName, uid) {
+async function completeGoogleLogin(emailRaw, displayName, uid) {
   const email = (emailRaw || '').trim().toLowerCase();
   if (!email || !email.includes('@')) { showToast('Enter a valid Google email'); return; }
-  const accountKey = window.getAccountKey(email);
-  const name = displayName || email.split('@')[0];
-  const userObj = { id: uid || 'USR-01', name, email, phone: '', role: 'admin' };
+  let accountKey = window.getAccountKey(email);
+  let role = 'admin';
+  let branchId = 'ALL';
+  let resolvedName = displayName || email.split('@')[0];
+  if (window.resolveBusinessAccountForEmail && !window.isMainOwnerEmail(email)) {
+    const team = await window.resolveBusinessAccountForEmail(email);
+    if (team && team.businessKey) {
+      accountKey = team.businessKey;
+      role = team.role || 'cashier';
+      branchId = team.branchId || 'ALL';
+      if (team.name) resolvedName = team.name;
+    }
+  }
+  const userObj = { id: uid || 'USR-01', name: resolvedName, email, phone: '', role, branchId };
   saveLocalAccountRecord(email, { ...userObj, accountKey });
   recordAuthActivity('Sign In', userObj, 'Google');
   closeModal();
@@ -908,7 +935,9 @@ function confirmGoogleSignIn() {
 }
 
 function openSyncStatusModal() {
-  showToast('Data is saved securely');
+  const st = window._fbSyncState || { mode: 'local', label: 'Local Live' };
+  const extra = st.error ? ` (${st.error})` : '';
+  showToast(`Sync Status: ${st.label}${extra}`);
 }
 
 function quickLogin(userId) {
@@ -933,15 +962,32 @@ async function handleLogin() {
     try {
       const fbUser = await window.firebaseEmailSignIn(id, pass);
       if (fbUser && fbUser.email) {
-        const accountKey = window.getAccountKey(fbUser.email);
-        const userObj = { id: fbUser.uid, name: fbUser.displayName || fbUser.email.split('@')[0], email: fbUser.email, phone: '', role: 'admin', passwordHash: pass };
+        let accountKey = window.getAccountKey(fbUser.email);
+        let role = 'admin';
+        let branchId = 'ALL';
+        let name = fbUser.displayName || fbUser.email.split('@')[0];
+        if (window.resolveBusinessAccountForEmail && !window.isMainOwnerEmail(fbUser.email)) {
+          const team = await window.resolveBusinessAccountForEmail(fbUser.email);
+          if (team && team.businessKey) {
+            accountKey = team.businessKey;
+            role = team.role || 'cashier';
+            branchId = team.branchId || 'ALL';
+            if (team.name) name = team.name;
+          }
+        }
+        const userObj = { id: fbUser.uid, name, email: fbUser.email, phone: '', role, branchId };
         saveLocalAccountRecord(fbUser.email, { ...userObj, accountKey });
         recordAuthActivity('Sign In', userObj, 'Email');
         activateAccountSession(accountKey, userObj);
         return;
       }
     } catch (e) {
-      // If wrong password or user not found in Firebase, still check local registry/main below
+      const code = e && e.code ? e.code : '';
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        showToast('Incorrect email or password. Please check and try again.');
+        return;
+      }
+      // If user not found in Firebase yet, check local registry below
     }
   }
 
@@ -1014,8 +1060,8 @@ async function handleRegister() {
   }
 
   const accountKey = window.getAccountKey(email || phone);
-  const userObj = { id: uid, name, businessName: name, email, phone, role: 'admin', passwordHash: pass, accountKey };
-  saveLocalAccountRecord(lookupKey, userObj);
+  const userObj = { id: uid, name, businessName: name, email, phone, role: 'admin', accountKey };
+  saveLocalAccountRecord(lookupKey, window.firebaseEmailSignUp ? userObj : { ...userObj, passwordHash: pass });
   recordAuthActivity('Sign Up', userObj, 'Email');
   activateAccountSession(accountKey, userObj);
 }
@@ -2670,7 +2716,7 @@ function renderStock() {
     <div style="display:flex;flex-direction:column;gap:8px;">
       ${list.length === 0 ? `
         <div class="card text-muted" style="text-align:center;padding:24px 12px;">
-          No products found. Tap <strong>+ Add Item</strong> or the <strong>Add</strong> tab to create a product.
+          ${erp.products.length === 0 ? 'No products added yet. Add your first product to get started.' : 'No matching products found.'}
         </div>
       ` : list.map(p => {
         const qty = getProductStock(p, brId);
@@ -2831,11 +2877,11 @@ function openProfileModal() {
       <strong class="font-display" style="font-size:13px;">Change Password</strong>
       <div>
         <label class="field-label">Current Password</label>
-        <input id="profCurrentPass" class="input" type="password" placeholder="Enter current password" required />
+        ${pwFieldHTML('profCurrentPass', 'Enter current password', 'required autocomplete="current-password"')}
       </div>
       <div class="grid-2">
-        <div><label class="field-label">New Password</label><input id="profNewPass" class="input" type="password" placeholder="Min 6 chars" required /></div>
-        <div><label class="field-label">Confirm Password</label><input id="profConfirmPass" class="input" type="password" placeholder="Repeat password" required /></div>
+        <div><label class="field-label">New Password</label>${pwFieldHTML('profNewPass', 'Min 6 chars', 'required autocomplete="new-password"')}</div>
+        <div><label class="field-label">Confirm Password</label>${pwFieldHTML('profConfirmPass', 'Repeat password', 'required autocomplete="new-password"')}</div>
       </div>
       <button class="btn-outline w-full" onclick="changeProfilePassword()">Update Password</button>
     </div>

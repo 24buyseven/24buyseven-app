@@ -10,27 +10,40 @@ service cloud.firestore {
         && request.auth.token.email.lower() == '24buyseven.official@gmail.com';
     }
     function accountEmailKey() {
-      return request.auth.token.email.lower().replace('[^a-z0-9_]', '_');
+      return 'acct_' + request.auth.token.email.lower().replace('[^a-z0-9]', '_');
+    }
+    function teamDocKey() {
+      return '_team_' + request.auth.token.email.lower().replace('[^a-z0-9]', '_');
+    }
+    function isTeamMemberOf(accountKey) {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/shops/$(teamDocKey()))
+        && get(/databases/$(database)/documents/shops/$(teamDocKey())).data.businessKey == accountKey
+        && get(/databases/$(database)/documents/shops/$(teamDocKey())).data.status != 'Disabled';
     }
     function ownsAccount(accountKey) {
       return isSignedIn() && (
         (accountKey == 'main' && isMainOwner()) ||
         (request.auth.token.email != null && accountKey == accountEmailKey()) ||
-        accountKey == request.auth.uid
+        accountKey == request.auth.uid ||
+        isTeamMemberOf(accountKey)
       );
     }
 
-    // Account-scoped ERP state (only the authenticated owner/account can read & write)
     match /shops/{shopId} {
-      allow read, write: if ownsAccount(shopId)
+      allow read: if ownsAccount(shopId)
         || (shopId.matches('^_presence_.*') && ownsAccount(shopId.replace('^_presence_', '')))
+        || (isSignedIn() && request.auth.token.email != null && shopId == teamDocKey())
         || (shopId == '_user_registry' && isMainOwner())
         || (shopId == '_marketing_subscribers' && isMainOwner());
-      // Allow authenticated users to update their own presence/registry entry
-      allow write: if isSignedIn() && (shopId == '_user_registry' || shopId == '_marketing_subscribers');
+
+      allow write: if ownsAccount(shopId)
+        || (shopId.matches('^_presence_.*') && ownsAccount(shopId.replace('^_presence_', '')))
+        || (isSignedIn() && shopId.matches('^_team_.*') && isMainOwner())
+        || (isSignedIn() && (shopId == '_user_registry' || shopId == '_marketing_subscribers'));
     }
 
-    // UID-scoped collections
     match /users/{userId}/collections/{collectionId} {
       allow read, write: if isSignedIn() && request.auth.uid == userId;
     }

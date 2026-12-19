@@ -626,6 +626,26 @@ table.erp-table, .erp-table tbody, .erp-table tr, .erp-table td { display: block
 }
 .input:focus, .select:focus, .textarea:focus { border-color: var(--gold); }
 
+.pw-wrap { position: relative; display: flex; align-items: center; width: 100%; }
+.pw-wrap .input { padding-right: 44px; }
+.pw-eye-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.pw-eye-btn:hover, .pw-eye-btn:focus-visible { color: var(--gold); outline: none; }
+
 .btn-primary {
   min-height: 42px;
   padding: 10px 16px;

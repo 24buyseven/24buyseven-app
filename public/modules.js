@@ -829,25 +829,32 @@ function openAddUserModal() {
       </select></div>
       <div><label class="field-label">Assigned Branch</label><select id="nuBranch" class="select"><option value="ALL">All Branches</option>${erp.branches.map(b => `<option value="${b.id}">${b.name}</option>`).join('')}</select></div>
     </div>
-    <div><label class="field-label">Initial Password</label><input id="nuPass" class="input" type="password" value="demo123" placeholder="Initial Password" /></div>
+    <div><label class="field-label">Initial Password</label>${pwFieldHTML('nuPass', 'Min 6 characters', 'autocomplete="new-password"')}</div>
     <button class="btn-primary w-full" onclick="createUser()">Create Account</button>
   `);
 }
 
-function createUser() {
+async function createUser() {
   const name = document.getElementById('nuName').value.trim();
   const email = document.getElementById('nuEmail').value.trim().toLowerCase();
+  const pass = document.getElementById('nuPass').value || '';
   if (!name || !email || email === window.MAIN_ADMIN_EMAIL.toLowerCase()) { showToast('Invalid name or reserved email'); return; }
-  erp.users.push({
+  if (pass && pass.length < 6) { showToast('Password must be at least 6 characters'); return; }
+  const member = {
     id: 'USR-' + String(erp.users.length + 10), name, email,
     phone: document.getElementById('nuPhone').value.trim() || '-',
     role: document.getElementById('nuRole').value,
     branchId: document.getElementById('nuBranch').value,
-    status: 'Active', verified: true, passwordHash: document.getElementById('nuPass').value || 'demo123'
-  });
+    businessKey: window._activeAccountKey || 'main',
+    status: 'Active', verified: true
+  };
+  erp.users.push(member);
+  if (window.registerTeamMemberInCloud) {
+    window.registerTeamMemberInCloud(member, pass).catch(() => {});
+  }
   logAudit(`Created user account ${name} (${email})`);
   closeModal();
-  showToast('User created');
+  showToast('User created & synced');
   renderApp(true);
 }
 
@@ -866,7 +873,7 @@ function openEditUserModal(uid) {
       </select></div>
       <div><label class="field-label">Assigned Branch</label><select id="euBranch" class="select"><option value="ALL" ${u.branchId==='ALL'?'selected':''}>All Branches</option>${erp.branches.map(b => `<option value="${b.id}" ${u.branchId===b.id?'selected':''}>${b.name}</option>`).join('')}</select></div>
     </div>
-    <div><label class="field-label">Password (leave blank to keep current)</label><input id="euPass" class="input" type="password" placeholder="••••••••" /></div>
+    <div><label class="field-label">Password (leave blank to keep current)</label>${pwFieldHTML('euPass', '••••••••', 'autocomplete="new-password"')}</div>
     <div style="display:flex;gap:8px;">
       ${!isOwner ? `<button class="btn-outline text-red" onclick="deleteUser('${u.id}')">Delete</button>` : ''}
       <button class="btn-primary" style="flex:1;" onclick="saveUserEdit('${u.id}')">Save User</button>
@@ -886,8 +893,12 @@ function saveUserEdit(uid) {
     u.role = document.getElementById('euRole').value;
   }
   u.branchId = document.getElementById('euBranch').value;
+  delete u.passwordHash;
   const newPass = document.getElementById('euPass').value;
-  if (newPass) u.passwordHash = newPass;
+  if (newPass && newPass.length < 6) { showToast('Password must be at least 6 characters'); return; }
+  if (window.registerTeamMemberInCloud && !isOwner) {
+    window.registerTeamMemberInCloud({ ...u, businessKey: window._activeAccountKey || 'main' }, newPass).catch(() => {});
+  }
   logAudit(`Updated user ${u.name}`);
   closeModal();
   showToast(`Updated ${u.name}`);

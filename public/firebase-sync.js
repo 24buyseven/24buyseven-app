@@ -69,7 +69,13 @@ async function resolveFirebaseConfig() {
 
 function extractSyncPayload(state, meta = {}) {
   const trList = state.transfers || state.stockTransfers || [];
+  const safeUsers = (state.users || []).map(u => {
+    const copy = { ...u };
+    delete copy.passwordHash;
+    return copy;
+  });
   return {
+    version: Number(state.version || 0) + 1,
     products: state.products || [],
     sales: state.sales || [],
     expenses: state.expenses || [],
@@ -82,7 +88,7 @@ function extractSyncPayload(state, meta = {}) {
     suppliers: state.suppliers || [],
     investors: state.investors || [],
     cashLedger: state.cashLedger || [],
-    users: state.users || [],
+    users: safeUsers,
     settings: state.settings || {},
     auditLogs: (state.auditLogs || []).slice(0, 150),
     updatedAt: new Date().toISOString(),
@@ -129,8 +135,8 @@ async function initFirebase() {
   }
 
   try {
-    const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js');
-    const { getFirestore, doc, setDoc, getDoc, getDocs, collection, onSnapshot, enableIndexedDbPersistence } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js');
+    const { initializeApp, getApps, deleteApp } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js');
+    const { getFirestore, doc, setDoc, getDoc, getDocs, collection, onSnapshot, runTransaction, enableIndexedDbPersistence } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js');
     const { getAuth, GoogleAuthProvider, EmailAuthProvider, reauthenticateWithCredential, setPersistence, browserLocalPersistence, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
     const { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-storage.js');
 
@@ -372,8 +378,17 @@ async function initFirebase() {
     if (!window._fbLifecycleBound) {
       window._fbLifecycleBound = true;
       window.addEventListener('online', () => {
-        if (window.pullFromFirebaseNow) window.pullFromFirebaseNow().catch(() => {});
+        if (window._pendingPushState && window.pushToFirebase) {
+          const pending = window._pendingPushState;
+          window._pendingPushState = null;
+          window.pushToFirebase(pending.state, pending.meta);
+        } else if (window.pullFromFirebaseNow) {
+          window.pullFromFirebaseNow().catch(() => {});
+        }
         if (window.updateSessionPresence) window.updateSessionPresence('online');
+      });
+      window.addEventListener('offline', () => {
+        setSyncStatus('Offline • Unsaved', 'queued');
       });
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && window.updateSessionPresence) {
@@ -391,8 +406,59 @@ async function initFirebase() {
       window.bindAccountFirebaseSync(initialKey);
     }
 
+    window.resolveBusinessAccountForEmail = async (emailRaw) => {
+      const email = String(emailRaw || '').trim().toLowerCase();
+      if (!email || !_db || !_docFn || !_getDocFn) return null;
+      try {
+        const safeKey = email.replace(/[^a-z0-9]/g, '_');
+        const snap = await _getDocFn(_docFn(_db, 'shops', `_team_${safeKey}`));
+        if (snap.exists()) {
+          const d = snap.data();
+          if (d && d.status !== 'Disabled' && d.businessKey) return d;
+        }
+      } catch (e) {}
+      return null;
+    };
+
+    window.registerTeamMemberInCloud = async (member, password) => {
+      const email = String(member.email || '').trim().toLowerCase();
+      if (!email || !_db || !_docFn || !_setDocFn) return false;
+      const safeKey = email.replace(/[^a-z0-9]/g, '_');
+      await _setDocFn(_docFn(_db, 'shops', `_team_${safeKey}`), {
+        email,
+        name: member.name || '',
+        role: member.role || 'cashier',
+        branchId: member.branchId || 'ALL',
+        businessKey: member.businessKey || _currentAccountKey || 'main',
+        status: member.status || 'Active',
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
+
+      if (password && password.length >= 6) {
+        let secApp = null;
+        try {
+          secApp = initializeApp(config, 'staff-provision-' + Date.now());
+          const secAuth = getAuth(secApp);
+          await createUserWithEmailAndPassword(secAuth, email, password);
+          await signOut(secAuth).catch(() => {});
+        } catch (err) {
+          if (!err || err.code !== 'auth/email-already-in-use') {
+            console.warn('Staff Auth provision note:', err && err.code);
+          }
+        } finally {
+          if (secApp) deleteApp(secApp).catch(() => {});
+        }
+      }
+      return true;
+    };
+
     window.pushToFirebase = (state, meta = {}) => {
-      if (!_dbRef || !_setDocFn) return;
+      if (!_dbRef || !_setDocFn || !_db) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        window._pendingPushState = { state, meta };
+        setSyncStatus('Offline • Pending', 'queued');
+        return;
+      }
       clearTimeout(_pushTimer);
       setSyncStatus('Syncing...', 'live');
       _pushTimer = setTimeout(async () => {
@@ -403,14 +469,22 @@ async function initFirebase() {
           };
           const payload = extractSyncPayload(state, safeMeta);
           _lastPushIso = payload.updatedAt;
-          await _setDocFn(_dbRef, payload, { merge: true });
+          await runTransaction(_db, async (tx) => {
+            const cur = await tx.get(_dbRef);
+            const curVer = cur.exists() ? Number(cur.data().version || 0) : 0;
+            payload.version = curVer + 1;
+            tx.set(_dbRef, payload, { merge: true });
+          });
+          state.version = payload.version;
+          window._pendingPushState = null;
           window._fbSyncState.lastSyncAt = payload.updatedAt;
           window._fbSyncState.lastUpdatedBy = maskSyncUser(payload.updatedBy);
           window._fbSyncState.error = '';
           setSyncStatus('Live Cloud', 'live');
         } catch (err) {
+          window._pendingPushState = { state, meta };
           window._fbSyncState.error = err && err.message ? err.message : 'Write failed';
-          setSyncStatus('Offline Queued', 'queued');
+          setSyncStatus('Sync Failed • Retry', 'queued');
         }
       }, 150);
     };

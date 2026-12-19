@@ -1,21 +1,28 @@
-// 24BuySeven — AI Business Assistant (Text + Voice + Gemini + Real Backend Execution)
-// Respects RBAC permissions, requires confirmation for write/sensitive actions, zero emojis.
+// 24BuySeven — Transparent Floating AI Business Assistant (Text, Voice, Attachments, Gemini & Real Execution)
+// Opens as a semi-transparent overlay over the live app so users see changes happen in real time.
+// Zero emojis: uses consistent 24BuySeven SVG icon system (window.ico).
 
 (function() {
   const AI_KEY_STORAGE = '24buyseven_gemini_api_key';
+  const MAX_ATTACH_BYTES = 10 * 1024 * 1024; // 10 MB
 
   window.aiState = {
+    open: false,
+    minimized: false,
+    expanded: false,
     messages: [
       {
         role: 'assistant',
-        text: 'Hello. I am the 24BuySeven Business Assistant. Speak or type a command—such as adding a product, updating prices or stock, recording an expense, opening an invoice, or checking profits and low stock.',
+        text: 'Hello. I am the 24BuySeven Business Assistant. Speak, type, or attach a product photo, receipt, or CSV/PDF—and watch your workspace update live behind this panel.',
         time: new Date().toTimeString().slice(0, 5)
       }
     ],
+    attachment: null, // { name, type, size, isImage, dataUrl, base64, textPreview }
     listening: false,
     processing: false,
-    pendingFollowUp: null, // { action, params, missing }
-    pendingConfirm: null,  // { action, title, summaryLines, params }
+    lastError: '',
+    pendingFollowUp: null,
+    pendingConfirm: null,
     showConfig: false
   };
 
@@ -48,7 +55,7 @@
     } catch (e) {}
     window.aiState.showConfig = false;
     window.showToast(key ? 'Gemini API key saved for this session' : 'Gemini API key cleared');
-    renderAIView();
+    renderAIOverlay();
   };
 
   function addMessage(role, text, extra = null) {
@@ -71,21 +78,107 @@
     ) || null;
   }
 
-  // --- Built-in Natural Language Intent Parser (Always available + Gemini fallback) ---
-  function parseNaturalIntent(inputText) {
+  // --- Overlay Controls ---
+  window.toggleAIOverlay = function(forceOpen = null) {
+    const s = window.aiState;
+    s.open = forceOpen !== null ? Boolean(forceOpen) : !s.open;
+    if (s.open) s.minimized = false;
+    renderAIOverlay();
+    if (s.open && !s.minimized) {
+      setTimeout(() => {
+        const inp = document.getElementById('aiCommandInput');
+        if (inp) inp.focus({ preventScroll: true });
+      }, 40);
+    }
+  };
+
+  window.minimizeAIOverlay = function() {
+    window.aiState.minimized = true;
+    renderAIOverlay();
+  };
+
+  window.restoreAIOverlay = function() {
+    window.aiState.open = true;
+    window.aiState.minimized = false;
+    renderAIOverlay();
+  };
+
+  window.toggleExpandAIOverlay = function() {
+    window.aiState.expanded = !window.aiState.expanded;
+    renderAIOverlay();
+  };
+
+  // --- Picture & File Attachments ---
+  window.handleAIAttachment = async function(input) {
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+    const allowedExt = /\.(png|jpe?g|webp|gif|pdf|csv|xlsx?|json|txt)$/i;
+    if (!allowedExt.test(file.name) && !file.type.startsWith('image/')) {
+      window.showToast('Unsupported file type. Use image, PDF, CSV, Excel, JSON, or TXT.');
+      input.value = '';
+      return;
+    }
+    if (file.size > MAX_ATTACH_BYTES) {
+      window.showToast('File too large (max 10 MB).');
+      input.value = '';
+      return;
+    }
+
+    try {
+      const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(file.name);
+      let dataUrl = '';
+      let base64 = '';
+      let textPreview = '';
+
+      if (isImage) {
+        dataUrl = window.compressImageFile
+          ? await window.compressImageFile(file, { maxDim: 720, targetKB: 110 })
+          : await new Promise((res, rej) => { const r = new FileReader(); r.onload = e => res(e.target.result); r.onerror = rej; r.readAsDataURL(file); });
+        base64 = dataUrl.split(',')[1] || '';
+      } else {
+        dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = e => res(e.target.result); r.onerror = rej; r.readAsDataURL(file); });
+        base64 = dataUrl.split(',')[1] || '';
+        if (/\.(csv|json|txt)$/i.test(file.name)) {
+          textPreview = (await file.text()).slice(0, 1800);
+        }
+      }
+
+      window.aiState.attachment = {
+        name: file.name,
+        type: file.type || 'application/octet-stream',
+        size: file.size,
+        isImage,
+        dataUrl,
+        base64,
+        textPreview
+      };
+      window.showToast(`Attached ${file.name}`);
+      renderAIOverlay();
+    } catch (err) {
+      window.showToast('Could not read attachment.');
+    } finally {
+      input.value = '';
+    }
+  };
+
+  window.clearAIAttachment = function() {
+    window.aiState.attachment = null;
+    renderAIOverlay();
+  };
+
+  // --- Built-in Natural Language + Attachment Intent Parser ---
+  function parseNaturalIntent(inputText, att = null) {
     const txt = String(inputText || '').trim();
     const low = txt.toLowerCase();
     const st = getErp();
     const cur = (st && st.settings && st.settings.currency) || 'AED';
 
-    // Allow cancelling any pending flow
     if (/^(cancel|stop|nevermind|never mind|exit|quit)$/i.test(low)) {
       window.aiState.pendingFollowUp = null;
       window.aiState.pendingConfirm = null;
       return { type: 'reply', text: 'Operation cancelled. How else can I help?' };
     }
 
-    // Escape follow-up if user starts a clearly new command
     const startsNewCmd = /^(add|create|new|change|update|set|show|give|which|how|record|open)\b/i.test(low);
     if (window.aiState.pendingFollowUp && startsNewCmd) {
       window.aiState.pendingFollowUp = null;
@@ -95,6 +188,7 @@
     if (window.aiState.pendingFollowUp) {
       const f = window.aiState.pendingFollowUp;
       if (f.action === 'add_product') {
+        if (att && att.isImage && !f.params.image) f.params.image = att.dataUrl;
         if (!f.params.name && !/\d/.test(txt)) {
           f.params.name = txt;
         } else {
@@ -119,6 +213,7 @@
         return finalizeAddProductIntent(f.params, cur);
       }
       if (f.action === 'add_expense') {
+        if (att && att.isImage && !f.params.photoUrl) f.params.photoUrl = att.dataUrl;
         const amtM = txt.match(/(\d+(?:\.\d+)?)/);
         if (!f.params.amount && amtM) f.params.amount = Number(amtM[1]);
         if (!f.params.description && txt.replace(/\d+(?:\.\d+)?/g, '').trim()) {
@@ -126,25 +221,54 @@
         }
         return finalizeAddExpenseIntent(f.params, cur);
       }
+      if (f.action === 'record_sale') {
+        const amtM = txt.match(/(\d+(?:\.\d+)?)/);
+        if (!f.params.totalAmount && amtM) f.params.totalAmount = Number(amtM[1]);
+        return finalizeSaleIntent(f.params, cur);
+      }
     }
 
-    // 1. Add Product
-    if (/(add|create|new)\s+(a\s+)?(new\s+)?product/i.test(low)) {
+    // 1. Add Product (supports attached product image!)
+    if (/(add|create|new)\s+(a\s+|this\s+)?(new\s+)?product/i.test(low) || (att && att.isImage && /purchase|selling|price|watch|item/i.test(low) && !/receipt|invoice|sale|purchase\s+order/i.test(low))) {
       const nameM = txt.match(/(?:called|named)\s+([a-z0-9\s\-]+?)(?:\.|,|with|purchase|cost|sell|price|and\s+i|$)/i)
         || txt.match(/product\s+([a-z0-9\s\-]+?)(?:\.|,|with|purchase|cost|sell|price|and\s+i|$)/i);
       const costM = txt.match(/(?:purchase|cost|buy)\s*(?:price)?\s*(?:is|of|:)?\s*(?:[a-z]{3}\s*)?(\d+(?:\.\d+)?)/i);
       const sellM = txt.match(/(?:sell|selling|sale|retail)\s*(?:price)?\s*(?:is|of|:)?\s*(?:[a-z]{3}\s*)?(\d+(?:\.\d+)?)/i);
-      const qtyM = txt.match(/(\d+)\s*(?:pieces|pcs|units|qty|in\s+stock|stock|items)/i);
+      const qtyM = txt.match(/(?:quantity|qty|stock)\s*(?:is|of|:)?\s*(\d+)/i)
+        || txt.match(/(\d+)\s*(?:pieces|pcs|units|qty|in\s+stock|stock|items)/i);
       const params = {
-        name: nameM ? nameM[1].trim() : '',
+        name: nameM ? nameM[1].trim() : (att && att.isImage ? fileBaseName(att.name) : ''),
         purchasePrice: costM ? Number(costM[1]) : null,
         sellingPrice: sellM ? Number(sellM[1]) : null,
-        qty: qtyM ? Number(qtyM[1]) : 0
+        qty: qtyM ? Number(qtyM[1] || qtyM[2]) : 0,
+        image: (att && att.isImage) ? att.dataUrl : ''
       };
       return finalizeAddProductIntent(params, cur);
     }
 
-    // 2. Add Expense
+    // 2. Record Sale from Receipt / Voice / Text
+    if (/record\s+(this\s+)?sale/i.test(low)) {
+      const amtM = txt.match(/(?:[a-z]{3}\s*)?(\d+(?:\.\d+)?)/i);
+      const prod = findProductByText(txt);
+      const params = {
+        product: prod,
+        totalAmount: amtM ? Number(amtM[1]) : (prod ? prod.sellingPrice : null),
+        attachmentName: att ? att.name : ''
+      };
+      return finalizeSaleIntent(params, cur);
+    }
+
+    // 3. Record Purchase from Supplier Invoice
+    if (/record\s+(this\s+)?purchase/i.test(low)) {
+      if (att && !getGeminiKey()) {
+        return {
+          type: 'reply',
+          text: `Attached "${att.name}". Automated OCR extraction requires a connected Gemini API key (or please specify the product, quantity, and total cost so I can confirm and record the purchase).`
+        };
+      }
+    }
+
+    // 4. Add Expense (supports attached receipt photo!)
     if (/(add|record|log)\s+.*expense/i.test(low) || /spent\s+(?:[a-z]{3}\s*)?\d+/i.test(low)) {
       const amtM = txt.match(/(?:[a-z]{3}\s*)?(\d+(?:\.\d+)?)/i);
       const catM = txt.match(/for\s+([a-z0-9\s]+?)(?:\s+today|\s+yesterday|$|\.)/i);
@@ -152,12 +276,13 @@
         amount: amtM ? Number(amtM[1]) : null,
         category: catM ? catM[1].trim() : 'Operations',
         description: catM ? catM[1].trim() : 'Shop expense',
-        date: new Date().toISOString().slice(0, 10)
+        date: new Date().toISOString().slice(0, 10),
+        photoUrl: (att && att.isImage) ? att.dataUrl : ''
       };
       return finalizeAddExpenseIntent(params, cur);
     }
 
-    // 3. Update Selling Price
+    // 5. Update Selling Price
     if (/(change|update|set)\s+.*price/i.test(low)) {
       const prod = findProductByText(txt);
       const priceM = txt.match(/to\s+(?:[a-z]{3}\s*)?(\d+(?:\.\d+)?)/i) || txt.match(/(\d+(?:\.\d+)?)\s*$/);
@@ -177,7 +302,7 @@
       };
     }
 
-    // 4. Add / Update Stock
+    // 6. Add / Update Stock
     if (/(add|increase|restock)\s+\d+\s*(?:pieces|pcs|units|qty|stock)?/i.test(low) && /stock|pieces|pcs|units/i.test(low)) {
       const qtyM = txt.match(/(\d+)\s*(?:pieces|pcs|units|qty)?/i);
       const prod = findProductByText(txt) || (st.products && st.products.length === 1 ? st.products[0] : null);
@@ -198,12 +323,7 @@
       };
     }
 
-    // 5. Latest Invoice
-    if (/invoice/i.test(low)) {
-      return { type: 'query', action: 'latest_invoice' };
-    }
-
-    // 6. Business Insights & Reports
+    if (/invoice/i.test(low)) return { type: 'query', action: 'latest_invoice' };
     if (/profit|margin|income/i.test(low)) return { type: 'query', action: 'profit_report' };
     if (/low\s*stock|out\s*of\s*stock|reorder/i.test(low)) return { type: 'query', action: 'low_stock' };
     if (/selling\s+the\s+most|top\s+product|best\s+sell/i.test(low)) return { type: 'query', action: 'top_products' };
@@ -212,10 +332,21 @@
     if (/branch/i.test(low)) return { type: 'query', action: 'branch_summary' };
     if (/summary|today|sales|report/i.test(low)) return { type: 'query', action: 'business_summary' };
 
+    if (att) {
+      return {
+        type: 'reply',
+        text: `Received attachment "${att.name}". Tell me what you want to do with it—for example: "Add this product, purchase price AED 45, selling price AED 95, quantity 20" or "Add AED 150 expense for this receipt".`
+      };
+    }
+
     return {
       type: 'reply',
-      text: 'I can help you add products, update prices or stock, record expenses, open invoices, or check profits, low stock, and sales summaries. Try: "Add a new product called Casio Watch, purchase price AED 45, selling price AED 95, 20 pieces in stock".'
+      text: 'I can help you add products (with photos), update prices or stock, record expenses or sales, open invoices, or check profits and low stock.'
     };
+  }
+
+  function fileBaseName(fname) {
+    return String(fname || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
   }
 
   function finalizeAddProductIntent(params, cur) {
@@ -228,16 +359,18 @@
       return { type: 'reply', text: `Got "${params.name}". What is the purchase price and selling price?` };
     }
     window.aiState.pendingFollowUp = null;
+    const lines = [
+      `Product Name: ${params.name}`,
+      `Purchase Price: ${cur} ${params.purchasePrice}`,
+      `Selling Price: ${cur} ${params.sellingPrice}`,
+      `Initial Stock: ${params.qty || 0} units`
+    ];
+    if (params.image) lines.push('Product Picture: Attached image will be saved');
     return {
       type: 'confirm',
       action: 'add_product',
       title: `Confirm New Product — ${params.name}`,
-      summaryLines: [
-        `Product Name: ${params.name}`,
-        `Purchase Price: ${cur} ${params.purchasePrice}`,
-        `Selling Price: ${cur} ${params.sellingPrice}`,
-        `Initial Stock: ${params.qty || 0} units`
-      ],
+      summaryLines: lines,
       params
     };
   }
@@ -248,34 +381,58 @@
       return { type: 'reply', text: 'What is the expense amount?' };
     }
     window.aiState.pendingFollowUp = null;
+    const lines = [
+      `Amount: ${cur} ${params.amount}`,
+      `Category: ${params.category}`,
+      `Description: ${params.description}`,
+      `Date: ${params.date}`
+    ];
+    if (params.photoUrl) lines.push('Receipt Photo: Attached image will be saved');
     return {
       type: 'confirm',
       action: 'add_expense',
-      title: `Confirm Shop Expense`,
+      title: 'Confirm Shop Expense',
+      summaryLines: lines,
+      params
+    };
+  }
+
+  function finalizeSaleIntent(params, cur) {
+    if (!params.totalAmount || params.totalAmount <= 0) {
+      window.aiState.pendingFollowUp = { action: 'record_sale', params };
+      return { type: 'reply', text: 'Could not verify the total sale amount from the attachment. What is the total sale amount?' };
+    }
+    window.aiState.pendingFollowUp = null;
+    return {
+      type: 'confirm',
+      action: 'record_sale',
+      title: 'Confirm Sale Record',
       summaryLines: [
-        `Amount: ${cur} ${params.amount}`,
-        `Category: ${params.category}`,
-        `Description: ${params.description}`,
-        `Date: ${params.date}`
+        `Item: ${params.product ? params.product.name : 'Counter Sale'}`,
+        `Total Amount: ${cur} ${params.totalAmount}`,
+        params.attachmentName ? `Source Attachment: ${params.attachmentName}` : 'Channel: Offline'
       ],
       params
     };
   }
 
-  // --- Optional Gemini API Intent Parsing ---
-  async function parseWithGemini(userText, apiKey) {
+  // --- Multimodal Gemini API Intent Parsing ---
+  async function parseWithGemini(userText, apiKey, att = null) {
     const st = getErp();
     const prods = (st.products || []).slice(0, 20).map(p => `${p.sku}:${p.name}(sell:${p.sellingPrice})`).join(', ');
-    const sys = `You are the 24BuySeven Business Assistant. Convert the user's request into strict JSON ONLY (no markdown):
-{"type":"confirm|query|reply","action":"add_product|update_price|update_stock|add_expense|latest_invoice|profit_report|low_stock|top_products|expense_summary|outstanding_payments|branch_summary|business_summary|none","params":{},"text":"..."}
-Known products: ${prods || 'none'}.`;
+    const sys = `You are the 24BuySeven Business Assistant. Convert the user's request (and any attached image/document) into strict JSON ONLY (no markdown):
+{"type":"confirm|query|reply","action":"add_product|update_price|update_stock|add_expense|record_sale|latest_invoice|profit_report|low_stock|top_products|expense_summary|outstanding_payments|branch_summary|business_summary|none","params":{},"text":"..."}
+Known products: ${prods || 'none'}. Never invent unreadable OCR values.`;
+
+    const parts = [{ text: `${sys}\n\nUser request: ${userText}${att && att.textPreview ? `\nAttachment (${att.name}):\n${att.textPreview}` : ''}` }];
+    if (att && att.base64 && (att.isImage || att.type === 'application/pdf')) {
+      parts.push({ inline_data: { mime_type: att.isImage ? 'image/jpeg' : 'application/pdf', data: att.base64 } });
+    }
 
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: `${sys}\n\nUser request: ${userText}` }] }]
-      })
+      body: JSON.stringify({ contents: [{ role: 'user', parts }] })
     });
     if (!res.ok) throw new Error('Gemini API error ' + res.status);
     const data = await res.json();
@@ -349,15 +506,13 @@ Known products: ${prods || 'none'}.`;
       return `Opened latest invoice ${latest.id} (${cur} ${Number(latest.totalAmount || 0).toLocaleString()}, ${latest.customerName || 'Customer'}).`;
     }
 
-    // Default business_summary
     const today = new Date().toISOString().slice(0, 10);
     const todaySales = (st.sales || []).filter(s => s.date === today);
     const todayRev = todaySales.reduce((s, x) => s + Number(x.totalAmount || 0), 0);
-    const totProd = (st.products || []).length;
-    return `Today (${today}) Summary:\n• Sales: ${todaySales.length} order(s) totaling ${cur} ${todayRev.toLocaleString()}\n• Active Products: ${totProd}\n• Branches: ${(st.branches || []).length}`;
+    return `Today (${today}) Summary:\n• Sales: ${todaySales.length} order(s) totaling ${cur} ${todayRev.toLocaleString()}\n• Active Products: ${(st.products || []).length}\n• Branches: ${(st.branches || []).length}`;
   }
 
-  // --- Execute Confirmed Write Operation Against Real ERP Backend ---
+  // --- Execute Confirmed Write Operation & Live-Refresh Underlying Page ---
   window.confirmAIAction = function() {
     const c = window.aiState.pendingConfirm;
     if (!c) return;
@@ -368,7 +523,7 @@ Known products: ${prods || 'none'}.`;
     if (['customer', 'wholesale_customer', 'supplier'].includes(role)) {
       window.aiState.pendingConfirm = null;
       addMessage('assistant', 'Permission denied: Your account role cannot modify store inventory or financial records.');
-      renderAIView();
+      renderAIOverlay();
       return;
     }
 
@@ -377,13 +532,12 @@ Known products: ${prods || 'none'}.`;
         const dup = (st.products || []).find(p => p.name.trim().toLowerCase() === c.params.name.trim().toLowerCase());
         if (dup) {
           window.aiState.pendingConfirm = null;
-          addMessage('assistant', `A product named "${dup.name}" (${dup.sku}) already exists. To avoid duplicates, please update its stock or price instead.`);
-          renderAIView();
+          addMessage('assistant', `A product named "${dup.name}" (${dup.sku}) already exists. Update its stock or price instead to prevent duplicates.`);
+          renderAIOverlay();
           return;
         }
         const brId = (st.branches && st.branches[0] && st.branches[0].id) || 'BR-01';
-        const nextNum = String((st.products || []).length + 1).padStart(3, '0');
-        let sku = nextNum;
+        let sku = String((st.products || []).length + 1).padStart(3, '0');
         while ((st.products || []).some(p => p.sku === sku)) sku = String(Number(sku) + 1).padStart(3, '0');
         const qty = Number(c.params.qty || 0);
         const now = window.nowStr ? window.nowStr() : new Date().toISOString().slice(0, 16).replace('T', ' ');
@@ -400,7 +554,7 @@ Known products: ${prods || 'none'}.`;
           minStock: 5,
           status: 'Active',
           publishedToShop: true,
-          image: window.FALLBACK_IMG,
+          image: c.params.image || window.FALLBACK_IMG,
           branchStock: { [brId]: qty },
           totalPurchased: qty,
           totalSold: 0,
@@ -423,9 +577,7 @@ Known products: ${prods || 'none'}.`;
         window.saveERP();
         addMessage('assistant', `Completed: Added "${prod.name}" (SKU: ${sku}) — Cost ${cur} ${prod.purchasePrice}, Sell ${cur} ${prod.sellingPrice}, Stock ${qty} units.`);
       } else if (c.action === 'update_price') {
-        if (!meta.canSeeProfit && role === 'cashier') {
-          throw new Error('Cashiers are not authorized to change product prices.');
-        }
+        if (!meta.canSeeProfit && role === 'cashier') throw new Error('Cashiers are not authorized to change product prices.');
         const prod = (st.products || []).find(p => p.sku === c.params.sku);
         if (!prod) throw new Error('Product not found.');
         const oldP = prod.sellingPrice;
@@ -469,50 +621,89 @@ Known products: ${prods || 'none'}.`;
           description: c.params.description || 'Shop Expense',
           amount: Number(c.params.amount || 0),
           method: 'Cash',
+          photoUrl: c.params.photoUrl || '',
           recordedBy: (u && u.name) || 'AI Assistant'
         });
         if (window.logAudit) window.logAudit(`AI Assistant recorded expense ${expId}: ${cur} ${c.params.amount}`);
         window.saveERP();
         addMessage('assistant', `Completed: Recorded expense ${expId} (${cur} ${c.params.amount} — ${c.params.description}).`);
+      } else if (c.action === 'record_sale') {
+        const brId = (st.branches && st.branches[0] && st.branches[0].id) || 'BR-01';
+        const invId = 'INV-' + Date.now().toString().slice(-6);
+        const amt = Number(c.params.totalAmount || 0);
+        const p = c.params.product;
+        const items = p ? [{ sku: p.sku, name: p.name, qty: 1, unitPrice: amt, unitCost: Number(p.purchasePrice || 0) }] : [{ sku: 'MISC', name: 'Counter Sale', qty: 1, unitPrice: amt, unitCost: 0 }];
+        if (p && p.branchStock) {
+          p.branchStock[brId] = Math.max(0, Number(p.branchStock[brId] || 0) - 1);
+          p.totalSold = Number(p.totalSold || 0) + 1;
+        }
+        st.sales.unshift({
+          id: invId,
+          date: new Date().toISOString().slice(0, 10),
+          time: new Date().toTimeString().slice(0, 5),
+          branchId: brId,
+          channel: 'Offline',
+          customerId: 'CUS-01',
+          customerName: 'Walk-in Customer',
+          salesperson: (u && u.name) || 'AI Assistant',
+          method: 'Cash',
+          totalAmount: amt,
+          amountPaid: amt,
+          discount: 0,
+          tax: 0,
+          status: 'Paid',
+          items
+        });
+        if (window.logAudit) window.logAudit(`AI Assistant recorded sale ${invId}: ${cur} ${amt}`);
+        window.saveERP();
+        addMessage('assistant', `Completed: Recorded sale ${invId} (${cur} ${amt}).`);
       }
+      // Live refresh the underlying page behind the transparent overlay!
+      if (window.renderApp) window.renderApp(false);
       window.showToast('AI action completed');
     } catch (err) {
       addMessage('assistant', `Action failed: ${err.message || 'Unknown error'}`);
     }
     window.aiState.pendingConfirm = null;
-    renderAIView();
+    renderAIOverlay();
   };
 
   window.cancelAIAction = function() {
     window.aiState.pendingConfirm = null;
     window.aiState.pendingFollowUp = null;
     addMessage('assistant', 'Operation cancelled. No changes were made.');
-    renderAIView();
+    renderAIOverlay();
   };
 
   window.submitAICommand = async function(overrideText = null) {
     const inp = document.getElementById('aiCommandInput');
     const text = String(overrideText !== null ? overrideText : (inp ? inp.value : '')).trim();
-    if (!text) return;
+    const att = window.aiState.attachment;
+    if (!text && !att) return;
     if (inp) inp.value = '';
 
-    addMessage('user', text);
+    const displayMsg = att ? `${text || 'Analyze attachment'} [Attached: ${att.name}]` : text;
+    addMessage('user', displayMsg);
+    window.aiState.attachment = null;
+    window.aiState.lastError = '';
     window.aiState.processing = true;
-    renderAIView();
+    renderAIOverlay();
 
     try {
       let parsed = null;
       const key = getGeminiKey();
       if (key) {
         try {
-          const g = await parseWithGemini(text, key);
-          if (g && g.type) parsed = g;
+          const g = await parseWithGemini(text || `Analyze ${att ? att.name : ''}`, key, att);
+          if (g && g.type) {
+            if (att && att.isImage && g.params && !g.params.image) g.params.image = att.dataUrl;
+            parsed = g;
+          }
         } catch (e) {
-          // Graceful fallback to deterministic parser
-          parsed = parseNaturalIntent(text);
+          parsed = parseNaturalIntent(text, att);
         }
       }
-      if (!parsed) parsed = parseNaturalIntent(text);
+      if (!parsed) parsed = parseNaturalIntent(text, att);
 
       if (parsed.type === 'confirm') {
         window.aiState.pendingConfirm = {
@@ -529,10 +720,11 @@ Known products: ${prods || 'none'}.`;
         addMessage('assistant', parsed.text || 'How can I help with your 24BuySeven business?');
       }
     } catch (err) {
-      addMessage('assistant', 'Error processing command: ' + (err.message || 'Please try again.'));
+      window.aiState.lastError = err.message || 'Please try again.';
+      addMessage('assistant', 'Error processing command: ' + window.aiState.lastError);
     } finally {
       window.aiState.processing = false;
-      renderAIView();
+      renderAIOverlay();
     }
   };
 
@@ -541,7 +733,7 @@ Known products: ${prods || 'none'}.`;
     if (window.aiState.listening) {
       if (_recognition) { try { _recognition.stop(); } catch (e) {} }
       window.aiState.listening = false;
-      renderAIView();
+      renderAIOverlay();
       return;
     }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -555,7 +747,7 @@ Known products: ${prods || 'none'}.`;
       _recognition.interimResults = true;
       _recognition.maxAlternatives = 1;
       window.aiState.listening = true;
-      renderAIView();
+      renderAIOverlay();
 
       _recognition.onresult = (event) => {
         let transcript = '';
@@ -568,104 +760,140 @@ Known products: ${prods || 'none'}.`;
       _recognition.onerror = () => {
         window.aiState.listening = false;
         window.showToast('Microphone unavailable or permission denied. Use text input.');
-        renderAIView();
+        renderAIOverlay();
       };
       _recognition.onend = () => {
         window.aiState.listening = false;
-        renderAIView();
+        renderAIOverlay();
       };
       _recognition.start();
     } catch (e) {
       window.aiState.listening = false;
       window.showToast('Could not start microphone.');
-      renderAIView();
+      renderAIOverlay();
     }
   };
 
-  function renderAIView() {
-    const st = getErp();
-    if (st && st.activeNav === 'ai' && window.renderApp) {
-      window.renderApp(false);
-    }
-  }
-
-  window.renderAIAssistantModule = function() {
+  // --- Render Floating Transparent Overlay ---
+  window.renderAIOverlay = function() {
+    const root = document.getElementById('aiOverlayRoot');
+    if (!root) return;
     const s = window.aiState;
+    if (!s.open) {
+      root.innerHTML = '';
+      return;
+    }
+
+    if (s.minimized) {
+      root.innerHTML = `
+        <button class="ai-overlay-minimized" onclick="restoreAIOverlay()" aria-label="Restore AI Assistant">
+          <span style="color:var(--gold);display:inline-flex;">${safeIco('sparkles', 16)}</span>
+          <span style="font-weight:700;font-size:12.5px;color:var(--text-primary);">AI Assistant</span>
+        </button>
+      `;
+      return;
+    }
+
     const hasKey = Boolean(getGeminiKey());
-
-    return `
-      <div class="card" style="display:flex;flex-direction:column;gap:10px;">
-        <div class="card-header">
-          <div style="display:flex;align-items:center;gap:8px;">
-            <span style="color:var(--gold);display:inline-flex;">${safeIco('sparkles', 18)}</span>
-            <div>
-              <h2 class="card-title">AI Business Assistant</h2>
-              <div class="text-muted">Voice &amp; text commands connected to your live business</div>
+    root.innerHTML = `
+      <div class="ai-overlay-backdrop" onclick="if(event.target===this) minimizeAIOverlay()">
+        <div class="ai-overlay-panel ${s.expanded ? 'expanded' : ''}" role="dialog" aria-label="AI Business Assistant">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <span style="color:var(--gold);display:inline-flex;">${safeIco('sparkles', 17)}</span>
+              <div style="min-width:0;">
+                <div class="font-display" style="font-weight:700;font-size:14px;">AI Business Assistant</div>
+                <div class="text-muted" style="font-size:11px;">Live overlay • changes reflect behind</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
+              <button class="btn-outline" style="min-height:28px;padding:3px 8px;font-size:11px;" onclick="aiState.showConfig=!aiState.showConfig; renderAIOverlay()">${hasKey ? 'Gemini' : 'Setup'}</button>
+              <button class="btn-outline" style="min-height:28px;padding:3px 8px;font-size:11px;" onclick="toggleExpandAIOverlay()" title="Resize">${s.expanded ? 'Compact' : 'Expand'}</button>
+              <button class="btn-outline" style="min-height:28px;padding:3px 8px;font-size:11px;" onclick="minimizeAIOverlay()" title="Minimize">Min</button>
+              <button class="btn-outline" style="min-height:28px;padding:3px 8px;" onclick="toggleAIOverlay(false)" aria-label="Close AI Assistant">${safeIco('close', 13)}</button>
             </div>
           </div>
-          <button class="btn-outline" style="min-height:30px;padding:4px 10px;font-size:11.5px;" onclick="aiState.showConfig=!aiState.showConfig; renderApp(false)">${hasKey ? 'Gemini Connected' : 'Gemini Setup'}</button>
-        </div>
 
-        ${s.showConfig ? `
-          <div class="card" style="background:var(--bg-elevated);border-color:var(--gold);display:flex;flex-direction:column;gap:8px;">
-            <div style="font-weight:700;font-size:12.5px;">Gemini Engine Configuration</div>
-            <div class="text-muted" style="font-size:11.5px;">Google Sign-In to 24BuySeven does not automatically authorize Gemini. Enter your own Gemini API key for this session (never stored in source code), or use the built-in command engine without a key.</div>
-            <div style="display:flex;gap:6px;">
-              <input id="aiGeminiKeyInput" class="input" type="password" value="${getGeminiKey()}" placeholder="AIza..." />
-              <button class="btn-primary" onclick="saveGeminiApiKey()">Save</button>
+          ${s.showConfig ? `
+            <div class="card" style="background:var(--bg-elevated);border-color:var(--gold);display:flex;flex-direction:column;gap:6px;padding:10px;">
+              <div style="font-weight:700;font-size:12px;">Gemini Engine Configuration</div>
+              <div class="text-muted" style="font-size:11px;">Google Sign-In to 24BuySeven does not automatically authorize Gemini. Enter your Gemini API key for this session or use the built-in engine.</div>
+              <div style="display:flex;gap:6px;">
+                <input id="aiGeminiKeyInput" class="input" type="password" value="${getGeminiKey()}" placeholder="AIza..." />
+                <button class="btn-primary" onclick="saveGeminiApiKey()">Save</button>
+              </div>
             </div>
+          ` : ''}
+
+          <div class="rep-chip-row">
+            <button class="chip" onclick="submitAICommand('Show me how much profit I made this month')">Monthly Profit</button>
+            <button class="chip" onclick="submitAICommand('Which products have low stock?')">Low Stock</button>
+            <button class="chip" onclick="submitAICommand('Give me a summary of today\\'s business activity')">Today Summary</button>
+            <button class="chip" onclick="submitAICommand('Create an invoice for my latest sale')">Latest Invoice</button>
           </div>
-        ` : ''}
 
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button class="chip" onclick="submitAICommand('Show me how much profit I made this month')">Monthly Profit</button>
-          <button class="chip" onclick="submitAICommand('Which products have low stock?')">Low Stock</button>
-          <button class="chip" onclick="submitAICommand('Give me a summary of today\\'s business activity')">Today Summary</button>
-          <button class="chip" onclick="submitAICommand('Create an invoice for my latest sale')">Latest Invoice</button>
-        </div>
+          <div class="ai-overlay-messages" id="aiMessagesScroll">
+            ${s.messages.map(m => `
+              <div class="card" style="padding:9px 11px;background:${m.role==='user'?'rgba(230,161,34,0.14)':'var(--bg-card)'};border-color:${m.role==='user'?'var(--gold)':'var(--border)'};align-self:${m.role==='user'?'flex-end':'flex-start'};max-width:92%;">
+                <div style="font-size:10.5px;color:var(--text-muted);margin-bottom:2px;">${m.role === 'user' ? 'You' : '24BuySeven AI'} • ${m.time}</div>
+                <div style="font-size:12.5px;line-height:1.45;white-space:pre-line;">${m.text}</div>
+              </div>
+            `).join('')}
+            ${s.processing ? `<div class="text-muted" style="font-size:12px;">Processing command...</div>` : ''}
+          </div>
 
-        <div style="display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;padding:4px 2px;">
-          ${s.messages.map(m => `
-            <div class="card" style="padding:10px 12px;background:${m.role==='user'?'var(--bg-elevated)':'var(--bg-card)'};border-color:${m.role==='user'?'var(--gold)':'var(--border)'};align-self:${m.role==='user'?'flex-end':'flex-start'};max-width:92%;">
-              <div style="font-size:10.5px;color:var(--text-muted);margin-bottom:3px;">${m.role === 'user' ? 'You' : '24BuySeven AI'} • ${m.time}</div>
-              <div style="font-size:12.5px;line-height:1.5;white-space:pre-line;">${m.text}</div>
+          ${s.pendingConfirm ? `
+            <div class="card" style="border-color:var(--gold);background:var(--bg-elevated);display:flex;flex-direction:column;gap:8px;padding:10px;">
+              <strong class="font-display" style="color:var(--gold);font-size:13px;">${s.pendingConfirm.title}</strong>
+              <div style="font-size:12px;line-height:1.45;">
+                ${s.pendingConfirm.summaryLines.map(l => `<div>${l}</div>`).join('')}
+              </div>
+              <div class="grid-2">
+                <button class="btn-outline" onclick="cancelAIAction()">Cancel</button>
+                <button class="btn-primary" onclick="confirmAIAction()">Confirm &amp; Execute</button>
+              </div>
             </div>
-          `).join('')}
-          ${s.processing ? `<div class="text-muted" style="font-size:12px;">Processing command...</div>` : ''}
-        </div>
+          ` : ''}
 
-        ${s.pendingConfirm ? `
-          <div class="card" style="border-color:var(--gold);background:var(--bg-elevated);display:flex;flex-direction:column;gap:8px;">
-            <strong class="font-display" style="color:var(--gold);">${s.pendingConfirm.title}</strong>
-            <div style="font-size:12.5px;line-height:1.5;">
-              ${s.pendingConfirm.summaryLines.map(l => `<div>${l}</div>`).join('')}
+          ${s.pendingFollowUp && !s.pendingConfirm ? `
+            <div style="display:flex;justify-content:flex-end;">
+              <button class="btn-outline" style="min-height:28px;padding:3px 10px;font-size:11px;" onclick="cancelAIAction()">Cancel Current Request</button>
             </div>
-            <div class="grid-2">
-              <button class="btn-outline" onclick="cancelAIAction()">Cancel</button>
-              <button class="btn-primary" onclick="confirmAIAction()">Confirm &amp; Execute</button>
+          ` : ''}
+
+          ${s.attachment ? `
+            <div class="ai-attach-chip">
+              ${s.attachment.isImage ? `<img src="${s.attachment.dataUrl}" class="thumb-sm" style="width:28px;height:28px;border-radius:6px;" />` : safeIco('box', 14)}
+              <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;">${s.attachment.name}</span>
+              <button class="btn-ghost" style="padding:0 4px;min-height:20px;" onclick="clearAIAttachment()" aria-label="Remove attachment">${safeIco('close', 12)}</button>
             </div>
-          </div>
-        ` : ''}
+          ` : ''}
 
-        ${s.pendingFollowUp && !s.pendingConfirm ? `
-          <div style="display:flex;justify-content:flex-end;">
-            <button class="btn-outline" style="min-height:28px;padding:3px 10px;font-size:11px;" onclick="cancelAIAction()">Cancel Current Request</button>
-          </div>
-        ` : ''}
+          ${s.listening ? `
+            <div class="card" style="border-color:var(--green);background:var(--bg-elevated);display:flex;justify-content:space-between;align-items:center;padding:7px 10px;">
+              <span class="text-green" style="font-size:12px;font-weight:600;">Listening... Speak your command</span>
+              <button class="btn-outline" style="min-height:26px;padding:2px 10px;font-size:11px;" onclick="toggleAIVoice()">Stop</button>
+            </div>
+          ` : ''}
 
-        ${s.listening ? `
-          <div class="card" style="border-color:var(--green);background:var(--bg-elevated);display:flex;justify-content:space-between;align-items:center;padding:8px 12px;">
-            <span class="text-green" style="font-size:12px;font-weight:600;">Listening... Speak your command</span>
-            <button class="btn-outline" style="min-height:28px;padding:3px 10px;font-size:11px;" onclick="toggleAIVoice()">Stop</button>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <label class="btn-outline" style="min-width:40px;height:40px;padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;" title="Attach Image or File" aria-label="Attach Picture or File">
+              ${safeIco('gallery', 16)}
+              <input id="aiFileInput" type="file" accept="image/*,.pdf,.csv,.xlsx,.xls,.json,.txt" style="display:none;" onchange="handleAIAttachment(this)" />
+            </label>
+            <button class="btn-outline" style="min-width:40px;height:40px;padding:0;display:inline-flex;align-items:center;justify-content:center;${s.listening?'border-color:var(--green);color:var(--green);':''}" onclick="toggleAIVoice()" title="Voice Input" aria-label="Voice Input">${safeIco('mic', 16)}</button>
+            <input id="aiCommandInput" class="input" style="flex:1;min-width:0;" placeholder="Ask, attach, or speak..." onkeydown="if(event.key==='Enter') submitAICommand()" />
+            <button class="btn-primary" onclick="submitAICommand()">Send</button>
           </div>
-        ` : ''}
-
-        <div style="display:flex;gap:6px;align-items:center;">
-          <button class="btn-outline" style="min-width:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;${s.listening?'border-color:var(--green);color:var(--green);':''}" onclick="toggleAIVoice()" title="Voice Input" aria-label="Voice Input">${safeIco('mic', 16)}</button>
-          <input id="aiCommandInput" class="input" style="flex:1;" placeholder="Type or speak a command..." onkeydown="if(event.key==='Enter') submitAICommand()" />
-          <button class="btn-primary" onclick="submitAICommand()">Send</button>
         </div>
       </div>
     `;
+    const scrollEl = document.getElementById('aiMessagesScroll');
+    if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+  };
+
+  window.renderAIAssistantModule = function() {
+    setTimeout(() => window.toggleAIOverlay(true), 0);
+    return '';
   };
 })();

@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="styles.css?v=40" />
+  <link rel="stylesheet" href="styles.css?v=41" />
 </head>
 <body>
   <!-- Auth Gate (Empty inputs + Continue with Google) -->
@@ -37,7 +37,7 @@
         </button>
 
         <div class="bx-topbar-actions" style="display:flex;gap:6px;align-items:center;">
-          <button class="btn-advance" id="topbarAiBtn" onclick="navigate('ai')" aria-label="AI Business Assistant" title="AI Assistant">
+          <button class="btn-advance" id="topbarAiBtn" onclick="toggleAIOverlay(true)" aria-label="AI Business Assistant" title="AI Assistant">
             <svg class="ico-svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M5 3v4M3 5h4M19 17v4M17 19h4"/></svg>
           </button>
           <button class="btn-advance" id="advanceMenuBtn" onclick="toggleAdvanceMenu()" aria-label="Open Navigation Menu">
@@ -112,12 +112,15 @@
     <div id="modalBody" class="modal-dialog"></div>
   </div>
 
-  <script type="module" src="firebase-sync.js?v=40"></script>
-  <script src="data.js?v=40"></script>
-  <script src="modules.js?v=40"></script>
-  <script src="backup.js?v=40"></script>
-  <script src="shop.js?v=40"></script>
-  <script src="ai-assistant.js?v=40"></script>
-  <script src="app.js?v=40"></script>
+  <!-- Transparent Floating AI Overlay Root -->
+  <div id="aiOverlayRoot"></div>
+
+  <script type="module" src="firebase-sync.js?v=41"></script>
+  <script src="data.js?v=41"></script>
+  <script src="modules.js?v=41"></script>
+  <script src="backup.js?v=41" defer></script>
+  <script src="shop.js?v=41"></script>
+  <script src="ai-assistant.js?v=41"></script>
+  <script src="app.js?v=41"></script>
 </body>
 </html>

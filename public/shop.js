@@ -13,9 +13,10 @@
 
   window.shopUI = {
     view: 'discover', // 'discover' | 'profile' | 'product' | 'following' | 'orders' | 'cart'
-    discoverTab: 'sellers', // 'sellers' | 'products'
+    discoverTab: 'products', // 'products' | 'sellers' (Products first by default)
     sellerSection: 'all', // 'all' | 'trending' | 'new' | 'popular' | 'recommended'
     productSection: 'all', // 'all' | 'recent' | 'trending' | 'discounted' | 'followed'
+    pageLimit: 12,
     activeSlug: '',
     activePubId: '',
     activeImgIdx: 0,
@@ -203,10 +204,13 @@
   };
 
   let _mktUnsub = null;
-  window.initMarketplaceRealtime = function() {
+  let _mktInitialized = false;
+  window.initMarketplaceRealtime = function(force = false) {
+    if (_mktInitialized && !force) return;
+    _mktInitialized = true;
     const loc = loadLocalMkt();
-    window.shopUI.shops = loc.shops;
-    window.shopUI.products = loc.products;
+    if (!window.shopUI.shops.length) window.shopUI.shops = loc.shops;
+    if (!window.shopUI.products.length) window.shopUI.products = loc.products;
     const state = (typeof erp !== 'undefined' ? erp : window.erp);
     if (state && state.currentUserId && window.syncSellerMarketplace) {
       window.syncSellerMarketplace(state);
@@ -580,7 +584,20 @@
     window.initMarketplaceRealtime();
     const container = document.getElementById('erpContent');
     if (!container) return;
+    const activeEl = document.activeElement;
+    const activeId = (activeEl && container.contains(activeEl) && activeEl.id) ? activeEl.id : null;
+    const selStart = (activeId && typeof activeEl.selectionStart === 'number') ? activeEl.selectionStart : null;
+    const selEnd = (activeId && typeof activeEl.selectionEnd === 'number') ? activeEl.selectionEnd : null;
     container.innerHTML = window.renderShopModule();
+    if (activeId) {
+      const nextEl = document.getElementById(activeId);
+      if (nextEl && typeof nextEl.focus === 'function') {
+        nextEl.focus({ preventScroll: true });
+        if (selStart !== null && typeof nextEl.setSelectionRange === 'function') {
+          try { nextEl.setSelectionRange(selStart, selEnd); } catch (_) {}
+        }
+      }
+    }
   };
 
   window.renderShopModule = function() {
@@ -937,47 +954,97 @@
     else if (ui.productSection === 'trending') prodList.sort((a, b) => Number(b.viewsCount || 0) - Number(a.viewsCount || 0));
     else prodList.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 
+    const visibleProds = prodList.slice(0, ui.pageLimit || 12);
+    const hasMoreProds = prodList.length > visibleProds.length;
+
     return topNavBar + `
       <div class="card" style="display:flex;flex-direction:column;gap:10px;">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <button class="${ui.discoverTab==='products'?'btn-primary':'btn-outline'}" onclick="shopUI.discoverTab='products'; shopUI.pageLimit=12; renderShopView()">Products (${prodList.length})</button>
           <button class="${ui.discoverTab==='sellers'?'btn-primary':'btn-outline'}" onclick="shopUI.discoverTab='sellers'; renderShopView()">Sellers &amp; Shops (${sellersList.length})</button>
-          <button class="${ui.discoverTab==='products'?'btn-primary':'btn-outline'}" onclick="shopUI.discoverTab='products'; renderShopView()">Products (${prodList.length})</button>
         </div>
 
-        <input class="input" placeholder="Search sellers, @usernames, products, categories..." value="${ui.search}" oninput="shopUI.search=this.value; renderShopView()" />
+        <input id="shopSearchInput" class="input" placeholder="Search products, sellers, @usernames, categories..." value="${ui.search}" oninput="shopUI.search=this.value; shopUI.pageLimit=12; renderShopView()" />
 
         <div class="rep-chip-row">
-          <button class="chip ${ui.category==='ALL'?'active':''}" onclick="shopUI.category='ALL'; renderShopView()">All</button>
-          ${cats.map(c => `<button class="chip ${ui.category===c?'active':''}" onclick="shopUI.category='${c}'; renderShopView()">${c}</button>`).join('')}
+          <button class="chip ${ui.category==='ALL'?'active':''}" onclick="shopUI.category='ALL'; shopUI.pageLimit=12; renderShopView()">All</button>
+          ${cats.map(c => `<button class="chip ${ui.category===c?'active':''}" onclick="shopUI.category='${c}'; shopUI.pageLimit=12; renderShopView()">${c}</button>`).join('')}
         </div>
 
-        ${ui.discoverTab === 'sellers' ? `
+        ${ui.discoverTab === 'products' ? `
           <div class="rep-chip-row">
-            <button class="chip ${ui.sellerSection==='all'?'active':''}" onclick="shopUI.sellerSection='all'; renderShopView()">Recommended</button>
-            <button class="chip ${ui.sellerSection==='trending'?'active':''}" onclick="shopUI.sellerSection='trending'; renderShopView()">Trending Sellers</button>
-            <button class="chip ${ui.sellerSection==='new'?'active':''}" onclick="shopUI.sellerSection='new'; renderShopView()">New Sellers</button>
-            <button class="chip ${ui.sellerSection==='popular'?'active':''}" onclick="shopUI.sellerSection='popular'; renderShopView()">Popular Shops</button>
-          </div>
-        ` : `
-          <div class="rep-chip-row">
-            <button class="chip ${ui.productSection==='all'?'active':''}" onclick="shopUI.productSection='all'; renderShopView()">Recently Added</button>
-            <button class="chip ${ui.productSection==='trending'?'active':''}" onclick="shopUI.productSection='trending'; renderShopView()">Trending</button>
-            <button class="chip ${ui.productSection==='discounted'?'active':''}" onclick="shopUI.productSection='discounted'; renderShopView()">Discounted</button>
-            <button class="chip ${ui.productSection==='followed'?'active':''}" onclick="shopUI.productSection='followed'; renderShopView()">From Followed</button>
+            <button class="chip ${ui.productSection==='all'?'active':''}" onclick="shopUI.productSection='all'; shopUI.pageLimit=12; renderShopView()">Recently Added</button>
+            <button class="chip ${ui.productSection==='trending'?'active':''}" onclick="shopUI.productSection='trending'; shopUI.pageLimit=12; renderShopView()">Trending</button>
+            <button class="chip ${ui.productSection==='discounted'?'active':''}" onclick="shopUI.productSection='discounted'; shopUI.pageLimit=12; renderShopView()">Discounted</button>
+            <button class="chip ${ui.productSection==='followed'?'active':''}" onclick="shopUI.productSection='followed'; shopUI.pageLimit=12; renderShopView()">From Followed</button>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center;">
-            <input class="input" type="number" placeholder="Min price" value="${ui.minPrice}" oninput="shopUI.minPrice=this.value; renderShopView()" />
-            <input class="input" type="number" placeholder="Max price" value="${ui.maxPrice}" oninput="shopUI.maxPrice=this.value; renderShopView()" />
+            <input id="shopMinPriceInput" class="input" type="number" placeholder="Min price" value="${ui.minPrice}" oninput="shopUI.minPrice=this.value; renderShopView()" />
+            <input id="shopMaxPriceInput" class="input" type="number" placeholder="Max price" value="${ui.maxPrice}" oninput="shopUI.maxPrice=this.value; renderShopView()" />
             <select class="select select-compact" onchange="shopUI.sort=this.value; renderShopView()">
               <option value="newest" ${ui.sort==='newest'?'selected':''}>Newest</option>
               <option value="price_asc" ${ui.sort==='price_asc'?'selected':''}>Price: Low–High</option>
               <option value="price_desc" ${ui.sort==='price_desc'?'selected':''}>Price: High–Low</option>
             </select>
           </div>
+        ` : `
+          <div class="rep-chip-row">
+            <button class="chip ${ui.sellerSection==='all'?'active':''}" onclick="shopUI.sellerSection='all'; renderShopView()">Recommended</button>
+            <button class="chip ${ui.sellerSection==='trending'?'active':''}" onclick="shopUI.sellerSection='trending'; renderShopView()">Trending Sellers</button>
+            <button class="chip ${ui.sellerSection==='new'?'active':''}" onclick="shopUI.sellerSection='new'; renderShopView()">New Sellers</button>
+            <button class="chip ${ui.sellerSection==='popular'?'active':''}" onclick="shopUI.sellerSection='popular'; renderShopView()">Popular Shops</button>
+          </div>
         `}
       </div>
 
-      ${ui.discoverTab === 'sellers' ? `
+      ${ui.discoverTab === 'products' ? `
+        ${visibleProds.length === 0 ? `
+          <div class="card text-muted" style="text-align:center;padding:28px 14px;">
+            No published marketplace products match your filters.
+            ${ui.search || ui.category !== 'ALL' ? `<div style="margin-top:10px;"><button class="btn-outline" onclick="shopUI.search=''; shopUI.category='ALL'; shopUI.minPrice=''; shopUI.maxPrice=''; renderShopView()">Reset Filters</button></div>` : ''}
+          </div>
+        ` : `
+          <div class="shop-grid">
+            ${visibleProds.map(p => `
+              <div class="shop-card" onclick="openPublicProduct('${p.pubId}')">
+                <div class="shop-card-img-wrap">
+                  <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="shop-card-img" loading="lazy" decoding="async" />
+                  ${p.discountPrice > 0 ? `<span class="badge badge-gold" style="position:absolute;top:6px;right:6px;">Sale</span>` : ''}
+                  ${!p.inStock ? `<span class="badge badge-red" style="position:absolute;top:6px;left:6px;">Out of Stock</span>` : ''}
+                </div>
+                <div class="shop-card-body">
+                  <div class="shop-card-title">${p.name}</div>
+                  <div class="shop-card-seller" onclick="event.stopPropagation(); openShopProfile('${p.shopSlug}')">${p.shopName}</div>
+                  <div class="font-display text-gold tabular" style="font-weight:700;font-size:13px;">${fmtPrice(p.discountPrice > 0 ? p.discountPrice : p.sellingPrice, p.currency)}</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          ${hasMoreProds ? `
+            <button class="btn-outline w-full" onclick="shopUI.pageLimit=(shopUI.pageLimit||12)+12; renderShopView()">Load More Products (${prodList.length - visibleProds.length} remaining)</button>
+          ` : ''}
+        `}
+
+        ${sellersList.length > 0 ? `
+          <div class="card" style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <h2 class="card-title">Sellers &amp; Shops (${sellersList.length})</h2>
+              <button class="btn-ghost" style="padding:0;min-height:24px;color:var(--gold);font-size:12px;" onclick="shopUI.discoverTab='sellers'; renderShopView()">View All →</button>
+            </div>
+            <div class="rep-chip-row">
+              ${sellersList.slice(0, 8).map(s => `
+                <button class="bx-item-card" style="flex:0 0 auto;min-width:170px;max-width:210px;padding:8px 10px;gap:8px;cursor:pointer;text-align:left;" onclick="openShopProfile('${s.slug}')">
+                  <img src="${s.logo || window.FALLBACK_IMG}" alt="${s.shopName}" class="bx-avatar" style="width:36px;height:36px;" loading="lazy" />
+                  <div style="min-width:0;flex:1;">
+                    <div style="font-weight:700;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${s.shopName}</div>
+                    <div class="text-muted" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${s.category} • ${Number(s.followersCount || 0)} followers</div>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      ` : `
         ${sellersList.length === 0 ? `
           <div class="card text-muted" style="text-align:center;padding:28px 14px;">
             No active public sellers match your search yet.
@@ -990,7 +1057,7 @@
               return `
                 <div class="card" style="display:flex;flex-direction:column;gap:10px;cursor:pointer;" onclick="openShopProfile('${s.slug}')">
                   <div style="display:flex;align-items:center;gap:12px;">
-                    <img src="${s.logo || window.FALLBACK_IMG}" alt="${s.shopName}" class="bx-avatar" style="width:52px;height:52px;" />
+                    <img src="${s.logo || window.FALLBACK_IMG}" alt="${s.shopName}" class="bx-avatar" style="width:52px;height:52px;" loading="lazy" />
                     <div style="min-width:0;flex:1;">
                       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                         <strong class="font-display" style="font-size:15px;">${s.shopName}</strong>
@@ -1009,29 +1076,6 @@
                 </div>
               `;
             }).join('')}
-          </div>
-        `}
-      ` : `
-        ${prodList.length === 0 ? `
-          <div class="card text-muted" style="text-align:center;padding:28px 14px;">
-            No published marketplace products match your filters.
-          </div>
-        ` : `
-          <div class="shop-grid">
-            ${prodList.map(p => `
-              <div class="shop-card" onclick="openPublicProduct('${p.pubId}')">
-                <div class="shop-card-img-wrap">
-                  <img src="${p.image || window.FALLBACK_IMG}" alt="${p.name}" class="shop-card-img" loading="lazy" />
-                  ${p.discountPrice > 0 ? `<span class="badge badge-gold" style="position:absolute;top:6px;right:6px;">Sale</span>` : ''}
-                  ${!p.inStock ? `<span class="badge badge-red" style="position:absolute;top:6px;left:6px;">Out of Stock</span>` : ''}
-                </div>
-                <div class="shop-card-body">
-                  <div class="shop-card-title">${p.name}</div>
-                  <div class="shop-card-seller" onclick="event.stopPropagation(); openShopProfile('${p.shopSlug}')">${p.shopName}</div>
-                  <div class="font-display text-gold tabular" style="font-weight:700;font-size:13px;">${fmtPrice(p.discountPrice > 0 ? p.discountPrice : p.sellingPrice, p.currency)}</div>
-                </div>
-              </div>
-            `).join('')}
           </div>
         `}
       `}

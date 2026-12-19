@@ -699,6 +699,11 @@ function onBranchChange(val) {
   renderApp(true);
 }
 function navigate(viewId) {
+  if (viewId === 'ai') {
+    toggleAdvanceMenu(false);
+    if (window.toggleAIOverlay) window.toggleAIOverlay(true);
+    return;
+  }
   erp.activeNav = viewId;
   toggleAdvanceMenu(false);
   renderApp(true);

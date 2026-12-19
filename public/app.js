@@ -2489,7 +2489,7 @@ function renderExpensesSection() {
         <div id="expPhotoBox" style="width:68px;height:68px;border-radius:14px;border:1px dashed var(--border);background:var(--bg-elevated);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;">
           ${curPhoto
             ? `<img id="expPhotoPrev" src="${curPhoto}" alt="Receipt" style="width:100%;height:100%;object-fit:cover;" />`
-            : `<span style="font-size:22px;opacity:0.55;">🧾</span>`
+            : `<span style="opacity:0.55;display:inline-flex;">${ico('box', 20)}</span>`
           }
         </div>
         <div style="display:flex;flex-direction:column;gap:7px;">
@@ -2561,7 +2561,7 @@ function renderExpensesSection() {
           <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
             ${e.photoUrl
               ? `<img src="${e.photoUrl}" alt="Receipt" class="thumb-sm" style="cursor:pointer;" onclick="openExpensePhotoModal('${e.id}')" />`
-              : `<div class="thumb-sm" style="display:flex;align-items:center;justify-content:center;background:var(--bg-elevated);font-size:16px;">🧾</div>`
+              : `<div class="thumb-sm" style="display:flex;align-items:center;justify-content:center;background:var(--bg-elevated);color:var(--text-muted);">${ico('box', 16)}</div>`
             }
             <div style="min-width:0;flex:1;">
               <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${e.description}</div>

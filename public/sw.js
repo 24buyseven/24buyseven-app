@@ -1,4 +1,4 @@
-const CACHE_NAME = '24buyseven-v38';
+const CACHE_NAME = '24buyseven-v39';
 const ASSETS = [
   '/',
   '/index.html',

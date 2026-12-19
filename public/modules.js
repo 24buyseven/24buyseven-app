@@ -951,6 +951,55 @@ window.renderSettingsModule = function() {
       </div>
     </div>
 
+    ${(() => {
+      const u = window.currentUser ? window.currentUser() : null;
+      const ppConnected = Boolean(s.paypalConnected && s.paypalEmail);
+      const ppStatus = ppConnected ? 'Connected' : (s.paypalStatus || 'Not Connected');
+      const ppBadge = ppConnected ? 'badge-green' : (ppStatus === 'Verification Required' ? 'badge-gold' : '');
+      const isGoogle = u && (u.authProvider === 'google' || String(u.email || '').toLowerCase().endsWith('@gmail.com'));
+      return `
+        <div class="card" style="max-width:720px;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Marketplace Payment Settings</h2>
+              <div class="text-muted">Connect PayPal to accept PayPal &amp; eligible Debit/Credit Card payments in your Public Shop</div>
+            </div>
+            <span class="badge ${ppBadge}">${ppStatus}</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            ${isGoogle && !ppConnected && u.email ? `
+              <div class="card" style="background:var(--bg-elevated);border-color:var(--gold);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                <div style="font-size:12px;flex:1;min-width:180px;">Would you like to connect the PayPal account associated with your Google sign-in email (<strong>${window.safeDisplayEmail(u.email) || u.email}</strong>)?</div>
+                <button class="btn-outline" style="min-height:30px;padding:4px 10px;font-size:12px;" onclick="document.getElementById('setPaypalEmail').value='${u.email}'; showToast('Google email filled — click Connect PayPal to authorize');">Use Google Email</button>
+              </div>
+            ` : ''}
+            <div class="grid-2">
+              <div><label class="text-muted">PayPal Merchant Email</label><input id="setPaypalEmail" class="input" type="email" value="${s.paypalEmail || ''}" placeholder="merchant@paypal-email.com" /></div>
+              <div>
+                <label class="text-muted">PayPal Environment</label>
+                <select id="setPaypalEnv" class="select">
+                  <option value="sandbox" ${(s.paypalEnv||'sandbox')==='sandbox'?'selected':''}>Sandbox (Test Mode)</option>
+                  <option value="live" ${s.paypalEnv==='live'?'selected':''}>Live Production</option>
+                </select>
+              </div>
+            </div>
+            <div><label class="text-muted">PayPal Client ID (Public SDK Key, optional for Sandbox testing)</label><input id="setPaypalClientId" class="input" value="${s.paypalClientId || ''}" placeholder="A..." /></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-primary" style="flex:1;" onclick="connectSellerPayPal()">${ppConnected ? 'Update / Re-verify PayPal' : 'Connect PayPal Account'}</button>
+              ${ppConnected ? `<button class="btn-outline btn-danger-outline" onclick="disconnectSellerPayPal()">Disconnect</button>` : ''}
+            </div>
+            <div class="card" style="background:var(--bg-elevated);padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div>
+                <div style="font-weight:600;font-size:12.5px;">Direct Bank Card Settlement (Future Provider)</div>
+                <div class="text-muted" style="font-size:11px;">Modular payment slot ready — requires merchant verification &amp; bank settlement credentials.</div>
+              </div>
+              <span class="badge">Not Configured</span>
+            </div>
+          </div>
+        </div>
+      `;
+    })()}
+
     <div class="card" style="max-width:720px;">
       <div class="card-header">
         <div>
@@ -965,6 +1014,56 @@ window.renderSettingsModule = function() {
       <button class="btn-ghost w-full" style="margin-top:6px;color:var(--gold);" onclick="navigate('backup')">Open Universal Import &amp; Export →</button>
     </div>
   `;
+};
+
+window.connectSellerPayPal = function() {
+  const email = (document.getElementById('setPaypalEmail')?.value || '').trim();
+  const env = document.getElementById('setPaypalEnv')?.value || 'sandbox';
+  const clientId = (document.getElementById('setPaypalClientId')?.value || '').trim();
+  if (!email || !email.includes('@')) {
+    erp.settings.paypalStatus = 'Connection Error';
+    showToast('Enter a valid PayPal merchant email');
+    renderApp(false);
+    return;
+  }
+  openModalHTML(`
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong class="font-display">Authorize PayPal Account</strong>
+      <button class="btn-outline" onclick="closeModal()">${ico('close', 14)}</button>
+    </div>
+    <div class="text-muted">Confirm you authorize <strong>24BuySeven</strong> to route marketplace orders (${env.toUpperCase()}) to:</div>
+    <div class="card" style="background:var(--bg-elevated);font-size:13px;">
+      <div><strong>PayPal Email:</strong> ${email}</div>
+      <div><strong>Mode:</strong> ${env === 'live' ? 'Live Production' : 'Sandbox Test'}</div>
+    </div>
+    <div class="grid-2">
+      <button class="btn-outline" onclick="closeModal()">Cancel</button>
+      <button class="btn-primary" onclick="confirmSellerPayPal('${email.replace(/'/g, '')}', '${env}', '${clientId.replace(/'/g, '')}')">Confirm &amp; Connect</button>
+    </div>
+  `);
+};
+
+window.confirmSellerPayPal = function(email, env, clientId) {
+  erp.settings.paypalEmail = email;
+  erp.settings.paypalEnv = env;
+  erp.settings.paypalClientId = clientId;
+  erp.settings.paypalConnected = true;
+  erp.settings.paypalStatus = 'Connected';
+  erp.settings.paypalConnectedAt = new Date().toISOString();
+  logAudit(`Connected PayPal account (${email}, ${env})`);
+  closeModal();
+  showToast('PayPal account connected!');
+  renderApp(true);
+};
+
+window.disconnectSellerPayPal = function() {
+  erp.settings.paypalConnected = false;
+  erp.settings.paypalStatus = 'Not Connected';
+  erp.settings.paypalEmail = '';
+  erp.settings.paypalClientId = '';
+  logAudit('Disconnected PayPal account');
+  showToast('PayPal account disconnected');
+  renderApp(true);
 };
 
 async function handleSettingsLogo(input) {

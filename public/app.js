@@ -75,11 +75,65 @@ let uiState = {
 };
 
 let _isApplyingRemote = false;
+window._initialCloudPulled = false;
+
+function mergeUniqueByKey(primaryList, secondaryList, keyField) {
+  const out = [];
+  const seen = new Set();
+  (Array.isArray(primaryList) ? primaryList : []).forEach(item => {
+    const k = item && item[keyField];
+    if (k && !seen.has(k)) { seen.add(k); out.push(item); }
+    else if (!k) out.push(item);
+  });
+  (Array.isArray(secondaryList) ? secondaryList : []).forEach(item => {
+    const k = item && item[keyField];
+    if (k && !seen.has(k)) { seen.add(k); out.push(item); }
+  });
+  return out;
+}
+
+function backfillLegacyLocalData(accountKey) {
+  const legacyKeys = ['24buyseven_erp_v2', '24buyseven_erp_v1', '24buyseven_guest_v1'];
+  const before = {
+    products: (erp.products || []).length,
+    sales: (erp.sales || []).length,
+    expenses: (erp.expenses || []).length
+  };
+  let migrated = 0;
+  legacyKeys.forEach(lk => {
+    if (localStorage.getItem(`24buyseven_migrated_${lk}_${accountKey}`)) return;
+    try {
+      const raw = localStorage.getItem(lk);
+      if (!raw) return;
+      const leg = JSON.parse(raw);
+      if (leg && typeof leg === 'object') {
+        const pLen = (erp.products || []).length;
+        const sLen = (erp.sales || []).length;
+        const eLen = (erp.expenses || []).length;
+        if (Array.isArray(leg.products) && leg.products.length) {
+          erp.products = mergeUniqueByKey(erp.products, leg.products, 'sku');
+        }
+        if (Array.isArray(leg.sales) && leg.sales.length) {
+          erp.sales = mergeUniqueByKey(erp.sales, leg.sales, 'id');
+        }
+        if (Array.isArray(leg.expenses) && leg.expenses.length) {
+          erp.expenses = mergeUniqueByKey(erp.expenses, leg.expenses, 'id');
+        }
+        migrated += (erp.products.length - pLen) + (erp.sales.length - sLen) + (erp.expenses.length - eLen);
+      }
+      localStorage.setItem(`24buyseven_migrated_${lk}_${accountKey}`, '1');
+    } catch (e) {}
+  });
+  if (migrated > 0) {
+    console.info('[24BuySeven Migration]', { accountKey, before, after: { products: erp.products.length, sales: erp.sales.length, expenses: erp.expenses.length }, migrated });
+  }
+  return migrated;
+}
 
 function saveERP() {
   if (!window._activeAccountKey) return;
   try { localStorage.setItem(storageKeyForAccount(window._activeAccountKey), JSON.stringify(erp)); } catch (e) {}
-  if (_isApplyingRemote) return;
+  if (_isApplyingRemote || !window._initialCloudPulled) return;
   const u = currentUser();
   const canPush = u && ['admin', 'branch_manager', 'inventory_manager', 'cashier'].includes(u.role);
   if (window.pushToFirebase && canPush) {
@@ -91,13 +145,40 @@ window.applyRemoteState = function(remote, key) {
   if (!remote) return;
   if (key && window._activeAccountKey && key !== window._activeAccountKey) return;
   _isApplyingRemote = true;
+  let needsBackfillPush = false;
   try {
-    const keys = [
-      'products', 'sales', 'expenses', 'purchases', 'branches',
-      'transfers', 'stockTransfers', 'stockHistory', 'customers', 'suppliers',
-      'investors', 'cashLedger', 'users', 'auditLogs'
+    const isInitialMerge = !window._initialCloudPulled;
+    window._initialCloudPulled = true;
+
+    const idKeys = [
+      ['products', 'sku'],
+      ['sales', 'id'],
+      ['expenses', 'id'],
+      ['purchases', 'id'],
+      ['branches', 'id'],
+      ['transfers', 'id'],
+      ['stockTransfers', 'id'],
+      ['stockHistory', 'id'],
+      ['customers', 'id'],
+      ['suppliers', 'id'],
+      ['investors', 'id'],
+      ['cashLedger', 'id'],
+      ['users', 'id'],
+      ['auditLogs', 'id']
     ];
-    keys.forEach(k => { if (Array.isArray(remote[k])) erp[k] = remote[k]; });
+
+    idKeys.forEach(([k, idField]) => {
+      if (Array.isArray(remote[k])) {
+        if (isInitialMerge && Array.isArray(erp[k]) && erp[k].length > 0) {
+          const merged = mergeUniqueByKey(remote[k], erp[k], idField);
+          if (merged.length > remote[k].length) needsBackfillPush = true;
+          erp[k] = merged;
+        } else {
+          erp[k] = remote[k];
+        }
+      }
+    });
+
     if (!Array.isArray(erp.transfers)) erp.transfers = Array.isArray(erp.stockTransfers) ? erp.stockTransfers : [];
     if (!Array.isArray(erp.stockTransfers)) erp.stockTransfers = erp.transfers;
     if (remote.settings && typeof remote.settings === 'object') {
@@ -122,6 +203,9 @@ window.applyRemoteState = function(remote, key) {
     if (typeof updateSyncBadges === 'function') updateSyncBadges();
   } finally {
     _isApplyingRemote = false;
+  }
+  if (needsBackfillPush) {
+    saveERP();
   }
 };
 
@@ -636,8 +720,10 @@ function renderAuth() {
 
 async function activateAccountSession(accountKey, userObj) {
   window._activeAccountKey = accountKey;
+  window._initialCloudPulled = false;
   localStorage.setItem(ACTIVE_ACCOUNT_KEY, accountKey);
   erp = loadAccountERP(accountKey, userObj);
+  backfillLegacyLocalData(accountKey);
 
   if (accountKey === 'main') {
     const mainU = erp.users.find(x => window.isMainOwnerEmail && window.isMainOwnerEmail(x.email)) || erp.users[0];
@@ -668,18 +754,30 @@ async function activateAccountSession(accountKey, userObj) {
   erp.selectedBranchId = 'ALL';
   uiState.saleSelectedSku = erp.products[0]?.sku || '';
   uiState.editProductSku = erp.products[0]?.sku || '';
-  saveERP();
+  try { localStorage.setItem(storageKeyForAccount(accountKey), JSON.stringify(erp)); } catch (e) {}
+
+  const cur = currentUser();
+  showToast(`Signed in as ${cur ? cur.name : 'Store Owner'}`);
+  renderApp(false);
 
   if (window.bindAccountFirebaseSync) {
     window.bindAccountFirebaseSync(accountKey);
     if (window.pullFromFirebaseNow) {
-      window.pullFromFirebaseNow().catch(() => {});
+      try {
+        const hadCloud = await window.pullFromFirebaseNow();
+        if (!hadCloud) {
+          window._initialCloudPulled = true;
+          saveERP();
+        }
+      } catch (e) {
+        window._initialCloudPulled = true;
+      }
+    } else {
+      window._initialCloudPulled = true;
     }
+  } else {
+    window._initialCloudPulled = true;
   }
-
-  const cur = currentUser();
-  showToast(`Signed in as ${cur ? cur.name : 'Store Owner'}`);
-  renderApp(true);
 }
 
 window.onFirebaseRedirectUser = function(fbUser) {
@@ -696,6 +794,23 @@ window.onFirebaseRedirectError = function(err) {
     showToast(err.message || 'Google Sign-In failed.');
   }
 };
+
+window.onFirebaseAuthRestored = function(fbUser) {
+  if (!fbUser || !fbUser.email) return;
+  if (!window._activeAccountKey) {
+    completeGoogleLogin(fbUser.email, fbUser.displayName, fbUser.uid);
+  }
+};
+
+if (window._pendingRedirectUser) {
+  const u = window._pendingRedirectUser;
+  window._pendingRedirectUser = null;
+  window.onFirebaseRedirectUser(u);
+} else if (window._pendingRedirectError) {
+  const e = window._pendingRedirectError;
+  window._pendingRedirectError = null;
+  window.onFirebaseRedirectError(e);
+}
 
 async function handleGoogleSignIn() {
   if (window.firebaseReady) await window.firebaseReady;

@@ -1,15 +1,5 @@
-// Firebase Live Cloud Sync & Google Auth for 24BuySeven (Project ID: buy-seven | Number: 802573487258)
-
-const FB_CONFIG_KEY = '24buyseven_fb_config';
-
-const DEFAULT_FB_CONFIG = {
-  apiKey: "",
-  authDomain: "buy-seven.firebaseapp.com",
-  projectId: "buy-seven",
-  storageBucket: "buy-seven.firebasestorage.app",
-  messagingSenderId: "802573487258",
-  appId: ""
-};
+// Firebase Live Cloud Sync & Google Auth for 24BuySeven
+// Configuration is loaded strictly from Firebase Hosting (/__/firebase/init.json) or runtime env.
 
 window._fbSyncState = {
   mode: 'local', // 'live' | 'syncing' | 'queued' | 'local'
@@ -57,13 +47,10 @@ function setSyncStatus(label, mode = 'live') {
 }
 
 async function resolveFirebaseConfig() {
-  try {
-    const saved = localStorage.getItem(FB_CONFIG_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (parsed && parsed.apiKey && (parsed.appId || parsed.projectId)) return parsed;
-    }
-  } catch (e) {}
+  // Optional runtime-injected hosting config (no keys stored in source or localStorage)
+  if (window.__FIREBASE_CONFIG__ && window.__FIREBASE_CONFIG__.apiKey && window.__FIREBASE_CONFIG__.projectId) {
+    return window.__FIREBASE_CONFIG__;
+  }
 
   // Auto-provided by Firebase Hosting on *.web.app / *.firebaseapp.com
   const isLocalHost = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -77,7 +64,6 @@ async function resolveFirebaseConfig() {
     } catch (e) {}
   }
 
-  if (DEFAULT_FB_CONFIG.apiKey && DEFAULT_FB_CONFIG.projectId) return DEFAULT_FB_CONFIG;
   return null;
 }
 
@@ -145,7 +131,7 @@ async function initFirebase() {
   try {
     const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js');
     const { getFirestore, doc, setDoc, getDoc, getDocs, collection, onSnapshot, enableIndexedDbPersistence } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js');
-    const { getAuth, GoogleAuthProvider, EmailAuthProvider, reauthenticateWithCredential, setPersistence, browserLocalPersistence, signInWithPopup, signInWithRedirect, getRedirectResult, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
+    const { getAuth, GoogleAuthProvider, EmailAuthProvider, reauthenticateWithCredential, setPersistence, browserLocalPersistence, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
     const { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-storage.js');
 
     const app = getApps().length ? getApps()[0] : initializeApp(config);
@@ -165,11 +151,21 @@ async function initFirebase() {
     setSyncStatus('Live Cloud', 'live');
 
     getRedirectResult(_authInstance).then((res) => {
-      if (res && res.user && window.onFirebaseRedirectUser) {
-        window.onFirebaseRedirectUser(res.user);
+      if (res && res.user) {
+        if (window.onFirebaseRedirectUser) window.onFirebaseRedirectUser(res.user);
+        else window._pendingRedirectUser = res.user;
       }
     }).catch((err) => {
-      if (err && window.onFirebaseRedirectError) window.onFirebaseRedirectError(err);
+      if (err) {
+        if (window.onFirebaseRedirectError) window.onFirebaseRedirectError(err);
+        else window._pendingRedirectError = err;
+      }
+    });
+
+    onAuthStateChanged(_authInstance, (fbUser) => {
+      if (fbUser && fbUser.email && window.onFirebaseAuthRestored) {
+        window.onFirebaseAuthRestored(fbUser);
+      }
     });
 
     window.firebaseGoogleSignIn = async () => {
@@ -677,18 +673,5 @@ async function initFirebase() {
     if (_resolveFirebaseReady) _resolveFirebaseReady(false);
   }
 }
-
-window.saveFirebaseManualConfig = function(apiKey, appId) {
-  if (!apiKey || !appId) {
-    localStorage.removeItem(FB_CONFIG_KEY);
-  } else {
-    localStorage.setItem(FB_CONFIG_KEY, JSON.stringify({
-      ...DEFAULT_FB_CONFIG,
-      apiKey: apiKey.trim(),
-      appId: appId.trim()
-    }));
-  }
-  location.reload();
-};
 
 initFirebase();

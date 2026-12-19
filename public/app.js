@@ -22,6 +22,54 @@ function storageKeyForAccount(accountKey) {
   return window.ERP_STORAGE_KEY + '_' + (accountKey || 'main');
 }
 
+const SEED_PROD_SIGS = new Set([
+  'SKU-001|Classic Chronograph Watch|2026-10-01 09:00',
+  'SKU-002|Minimalist Leather Watch|2026-10-05 12:00',
+  'SKU-003|Polarized Aviator Shades|2026-10-12 10:30',
+  'SKU-004|Oud Royale Eau de Parfum|2026-10-20 14:15',
+  'SKU-005|Sterling Curb Chain|2026-11-01 11:00',
+  'SKU-006|Signature Watch & Eyewear Set|2026-11-10 09:30'
+]);
+const SEED_SALE_SIGS = new Set([
+  'INV-2012|2026-12-11|210',
+  'INV-2011|2026-12-11|140',
+  'INV-2010|2026-12-10|225',
+  'INV-2009|2026-12-09|500',
+  'INV-2008|2026-12-08|255'
+]);
+const SEED_EXP_SIGS = new Set([
+  'EXP-101|Dubai Mall Kiosk Fee|120',
+  'EXP-102|Live Commerce TikTok & IG Ads|150',
+  'EXP-103|Branded gold-trim gift boxes|65'
+]);
+
+function pruneUntouchedSampleSeedData(state) {
+  if (!state || typeof state !== 'object') return false;
+  let changed = false;
+  if (Array.isArray(state.products)) {
+    const next = state.products.filter(p => !SEED_PROD_SIGS.has(`${p.sku}|${p.name}|${p.createdAt || ''}`));
+    if (next.length !== state.products.length) { state.products = next; changed = true; }
+  }
+  if (Array.isArray(state.sales)) {
+    const next = state.sales.filter(s => !SEED_SALE_SIGS.has(`${s.id}|${s.date}|${s.totalAmount}`));
+    if (next.length !== state.sales.length) { state.sales = next; changed = true; }
+  }
+  if (Array.isArray(state.expenses)) {
+    const next = state.expenses.filter(e => !SEED_EXP_SIGS.has(`${e.id}|${e.description}|${e.amount}`));
+    if (next.length !== state.expenses.length) { state.expenses = next; changed = true; }
+  }
+  if (Array.isArray(state.users)) {
+    const demoEmails = new Set(['tariq.mgr@24buyseven.com', 'aisha.pos@24buyseven.com', 'bilal.inv@24buyseven.com', 'orders@alnoor-retail.ae', 'sarah.ahmed@example.com', 'supply@globaltimepieces.com', 'zayd.investor@24buyseven.com']);
+    const next = state.users.filter(u => !demoEmails.has(String(u.email || '').toLowerCase())).map(u => {
+      const c = { ...u };
+      delete c.passwordHash;
+      return c;
+    });
+    if (next.length !== state.users.length) { state.users = next; changed = true; }
+  }
+  return changed;
+}
+
 function loadAccountERP(accountKey, userObj = null) {
   const key = accountKey || 'main';
   try {
@@ -29,7 +77,11 @@ function loadAccountERP(accountKey, userObj = null) {
     if (raw) {
       const parsed = JSON.parse(raw);
       const base = key === 'main' ? window.createDefaultERPState() : window.createAccountERPState(userObj || {});
-      return { ...base, ...parsed, accountKey: key };
+      const state = { ...base, ...parsed, accountKey: key };
+      if (pruneUntouchedSampleSeedData(state)) {
+        try { localStorage.setItem(storageKeyForAccount(key), JSON.stringify(state)); } catch (e) {}
+      }
+      return state;
     }
   } catch (e) {}
   return key === 'main' ? window.createDefaultERPState() : window.createAccountERPState(userObj || {});

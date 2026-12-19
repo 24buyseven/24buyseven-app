@@ -281,7 +281,7 @@ const LANG_PACK = {
     add: 'Add', sales: 'Sales', stock: 'Stock', report: 'Report',
     branches: 'Branches & Transfers', purchases: 'Purchases & Stock',
     customers: 'Customers & Wholesale', investors: 'Investors & Cash',
-    marketing: 'Email Marketing', users: 'Users & Activity', settings: 'Brand & Settings',
+    marketing: 'Email Marketing', users: 'Users & Activity', backup: 'Universal Import & Export', settings: 'Brand & Settings',
     addCat: '+ Add Category', delCat: 'Delete Category', edit: 'Edit', print: 'Print', del: 'Delete',
     save: 'SAVE', cancel: 'Cancel', category: 'Category', allCats: 'All Categories', reportingPeriod: 'Reporting Period'
   },
@@ -1237,7 +1237,7 @@ const ADVANCE_MODULES = [
   { id: 'shop', key: 'shop', ico: ico('store', 18), title: 'Public Shop', sub: 'Marketplace & storefront', roles: ['admin', 'branch_manager', 'inventory_manager', 'cashier'] },
   { id: 'myshop', key: 'myshop', ico: ico('user', 18), title: 'My Public Shop', sub: 'Instagram-style storefront', roles: ['admin', 'branch_manager'] },
   { id: 'users', key: 'users', ico: ico('shield', 18), title: 'Users & Activity', sub: 'Roles & audit trail', roles: ['admin'] },
-  { id: 'backup', key: 'backup', ico: ico('box', 18), title: 'Backup & Restore', sub: 'Import / Export ZIP & CSV', roles: ['admin', 'branch_manager', 'inventory_manager'] },
+  { id: 'backup', key: 'backup', ico: ico('box', 18), title: 'Universal Import & Export', sub: 'Migration, backup & account transfer', roles: ['admin', 'branch_manager', 'inventory_manager'] },
   { id: 'settings', key: 'settings', ico: ico('settings', 18), title: 'Brand & Settings', sub: 'Logo, currency & info', roles: ['admin'] }
 ];
 
@@ -1303,7 +1303,7 @@ function renderApp(shouldSave = true) {
       <button class="mega-item ${erp.activeNav === m.id ? 'active' : ''}" onclick="navigate('${m.id}')">
         <span class="mega-ico">${m.ico}</span>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1;min-width:0;">
-          <span class="mega-item-title">${t(m.key) || m.title}</span>
+          <span class="mega-item-title">${t(m.key) !== m.key ? t(m.key) : m.title}</span>
           <span class="mega-item-sub">${m.sub}</span>
         </div>
       </button>

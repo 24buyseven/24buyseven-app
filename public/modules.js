@@ -962,7 +962,7 @@ window.renderSettingsModule = function() {
         <button class="btn-primary" onclick="exportBusinessPackage('full')">Export Complete Data</button>
         <button class="btn-outline" onclick="openImportFilePicker('full')">Import Business Data</button>
       </div>
-      <button class="btn-ghost w-full" style="margin-top:6px;color:var(--gold);" onclick="navigate('backup')">Open Full Backup &amp; Restore Hub →</button>
+      <button class="btn-ghost w-full" style="margin-top:6px;color:var(--gold);" onclick="navigate('backup')">Open Universal Import &amp; Export →</button>
     </div>
   `;
 };

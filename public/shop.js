@@ -127,7 +127,10 @@
       location: s.address || '',
       logo: s.logo || window.FALLBACK_IMG,
       contactPhone: s.publicPhone !== undefined ? s.publicPhone : (s.phone || ''),
-      contactWhatsApp: s.publicWhatsApp || s.phone || '',
+      contactWhatsApp: (s.whatsappShopEnabled !== false) ? (s.publicWhatsApp || '') : '',
+      productWhatsApp: (s.whatsappProductEnabled !== false) ? (s.publicWhatsApp || '') : '',
+      whatsappShopEnabled: Boolean(s.whatsappShopEnabled !== false && s.publicWhatsApp),
+      whatsappProductEnabled: Boolean(s.whatsappProductEnabled !== false && s.publicWhatsApp),
       contactEmail: s.publicEmail || '',
       paypalConnected: Boolean(s.paypalConnected && s.paypalEmail),
       paypalEnv: s.paypalEnv || 'sandbox',
@@ -353,21 +356,38 @@
     }
   };
 
+  window.buildWhatsAppUrl = function(rawPhone, message = '') {
+    const digits = String(rawPhone || '').replace(/[^0-9]/g, '');
+    if (!digits || digits.length < 6) return '';
+    return `https://wa.me/${digits}${message ? `?text=${encodeURIComponent(message)}` : ''}`;
+  };
+
+  window.buildProductWhatsAppUrl = function(p, s, variation = '') {
+    const rawWa = (s && (s.productWhatsApp || s.contactWhatsApp)) || '';
+    if (!rawWa || (s && s.whatsappProductEnabled === false)) return '';
+    const prodUrl = `${location.origin}/#/shop/${p.shopSlug}`;
+    const varPart = variation ? ` (Option: ${variation})` : '';
+    const msg = `Hello ${p.shopName}, I'm interested in your ${p.name}${varPart} (SKU: ${p.sku}) listed on 24BuySeven (${prodUrl}). Could you please provide more information?`;
+    return window.buildWhatsAppUrl(rawWa, msg);
+  };
+
   window.openContactShopModal = function(slug) {
     const s = window.shopUI.shops.find(x => x.slug === slug);
     if (!s) return;
-    const waNum = (s.contactWhatsApp || s.contactPhone || '').replace(/[^0-9]/g, '');
+    const shopMsg = `Hello ${s.shopName}, I found your shop on 24BuySeven and would like to know more about your products.`;
+    const waUrl = (s.whatsappShopEnabled !== false && s.contactWhatsApp) ? window.buildWhatsAppUrl(s.contactWhatsApp, shopMsg) : '';
     window.openModalHTML(`
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <strong class="font-display">Contact ${s.shopName}</strong>
         <button class="btn-outline" onclick="closeModal()">${safeIco('close', 14)}</button>
       </div>
       <div class="text-muted">${s.sellerName ? s.sellerName + ' • ' : ''}${s.username}${s.location ? ' • ' + s.location : ''}</div>
+      <div class="text-muted" style="font-size:11.5px;">Clicking WhatsApp will open WhatsApp / WhatsApp Web with a pre-filled message for you to review and send.</div>
       <div style="display:flex;flex-direction:column;gap:8px;">
-        ${waNum ? `<a class="btn-primary w-full" style="text-align:center;text-decoration:none;" href="https://wa.me/${waNum}" target="_blank" rel="noopener">Message on WhatsApp</a>` : ''}
+        ${waUrl ? `<a class="btn-primary w-full" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;" href="${waUrl}" target="_blank" rel="noopener">${safeIco('message', 14)}<span>Chat on WhatsApp</span></a>` : ''}
         ${s.contactPhone ? `<a class="btn-outline w-full" style="text-align:center;text-decoration:none;" href="tel:${s.contactPhone}">Call ${s.contactPhone}</a>` : ''}
         ${s.contactEmail ? `<a class="btn-outline w-full" style="text-align:center;text-decoration:none;" href="mailto:${s.contactEmail}">Email ${s.contactEmail}</a>` : ''}
-        ${(!waNum && !s.contactPhone && !s.contactEmail) ? `<div class="text-muted">This seller has not published public contact methods yet.</div>` : ''}
+        ${(!waUrl && !s.contactPhone && !s.contactEmail) ? `<div class="text-muted">This seller has not published public contact methods yet.</div>` : ''}
       </div>
     `);
   };
@@ -661,6 +681,12 @@
             <button class="btn-primary" onclick="addToShopCart('${p.pubId}', true)" ${p.inStock ? '' : 'disabled'}>Buy Now</button>
             <button class="btn-outline" onclick="addToShopCart('${p.pubId}', false)" ${p.inStock ? '' : 'disabled'}>Add to Cart</button>
           </div>
+          ${(() => {
+            const prodWaUrl = window.buildProductWhatsAppUrl(p, s, ui.selectedVariation);
+            return prodWaUrl ? `
+              <a class="btn-outline w-full" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;border-color:var(--green);color:var(--green);" href="${prodWaUrl}" target="_blank" rel="noopener">${safeIco('message', 14)}<span>Chat on WhatsApp about this product</span></a>
+            ` : '';
+          })()}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
             <button class="btn-outline" onclick="openContactShopModal('${p.shopSlug}')">Contact Seller</button>
             <button class="btn-outline" onclick="sharePublicLink('#/shop/${p.shopSlug}', '${p.name}')">Share Product</button>
@@ -1009,6 +1035,72 @@
           </div>
         `}
       `}
+    `;
+  };
+
+  // --- Universal Chat / Contact Us Page ---
+  window.renderContactUsModule = function() {
+    window.initMarketplaceRealtime();
+    const st = (typeof erp !== 'undefined' ? erp : window.erp) || {};
+    const s = st.settings || {};
+    const u = window.currentUser ? window.currentUser() : null;
+    const isAdmin = u && u.role === 'admin';
+    const supportWa = s.publicWhatsApp || '';
+    const supportMsg = `Hello ${s.businessName || '24BuySeven'} Support, I would like assistance with my account or order.`;
+    const supportWaUrl = supportWa ? window.buildWhatsAppUrl(supportWa, supportMsg) : '';
+    const waSellers = (window.shopUI.shops || []).filter(sh => sh.whatsappShopEnabled && sh.contactWhatsApp);
+
+    return `
+      <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Contact Us &amp; WhatsApp Support</h2>
+            <div class="text-muted">Direct WhatsApp communication for customers, sellers &amp; suppliers</div>
+          </div>
+          <span class="badge badge-green">WhatsApp</span>
+        </div>
+
+        <div class="card" style="background:var(--bg-elevated);font-size:12.5px;line-height:1.5;">
+          Clicking a WhatsApp button opens WhatsApp or WhatsApp Web on your device with a pre-filled message that you can review before sending. Conversations take place directly in WhatsApp.
+        </div>
+
+        <div class="card" style="background:var(--bg-elevated);display:flex;flex-direction:column;gap:8px;">
+          <div style="font-weight:700;font-size:14px;">${s.businessName || '24BuySeven'} Support</div>
+          ${s.address ? `<div class="text-muted" style="font-size:12px;">Address: ${s.address}</div>` : ''}
+          ${s.phone ? `<div class="text-muted" style="font-size:12px;">Phone: ${s.phone}</div>` : ''}
+          ${s.adminEmail && !window.isMainOwnerEmail(s.adminEmail) ? `<div class="text-muted" style="font-size:12px;">Email: ${s.adminEmail}</div>` : ''}
+
+          ${supportWaUrl ? `
+            <a class="btn-primary w-full" style="display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;" href="${supportWaUrl}" target="_blank" rel="noopener">${safeIco('message', 15)}<span>Chat on WhatsApp (${supportWa})</span></a>
+          ` : `
+            <div class="text-muted" style="font-size:12px;">No support WhatsApp number is configured yet.</div>
+            ${isAdmin ? `<button class="btn-outline w-full" onclick="navigate('settings')">Configure WhatsApp Number in Settings</button>` : ''}
+          `}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h2 class="card-title">Contact Marketplace Sellers (${waSellers.length})</h2></div>
+        ${waSellers.length === 0 ? `<div class="text-muted">No sellers have published a public WhatsApp number yet.</div>` : `
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${waSellers.map(sh => {
+              const url = window.buildWhatsAppUrl(sh.contactWhatsApp, `Hello ${sh.shopName}, I found your shop on 24BuySeven and would like to know more about your products.`);
+              return `
+                <div class="bx-item-card">
+                  <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;cursor:pointer;" onclick="openShopProfile('${sh.slug}'); navigate('shop');">
+                    <img src="${sh.logo || window.FALLBACK_IMG}" class="bx-avatar" />
+                    <div style="min-width:0;">
+                      <strong style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${sh.shopName}</strong>
+                      <div class="text-muted">${sh.username} • ${sh.category}</div>
+                    </div>
+                  </div>
+                  <a class="btn-outline" style="min-height:30px;padding:4px 10px;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;text-decoration:none;" href="${url}" target="_blank" rel="noopener">${safeIco('message', 13)}<span>WhatsApp</span></a>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `}
+      </div>
     `;
   };
 

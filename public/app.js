@@ -1236,6 +1236,8 @@ const ADVANCE_MODULES = [
   { id: 'marketing', key: 'marketing', ico: ico('mail', 18), title: 'Email Marketing', sub: 'Newsletter & subscribers', roles: ['admin', 'branch_manager'] },
   { id: 'shop', key: 'shop', ico: ico('store', 18), title: 'Public Shop', sub: 'Marketplace & storefront', roles: ['admin', 'branch_manager', 'inventory_manager', 'cashier'] },
   { id: 'myshop', key: 'myshop', ico: ico('user', 18), title: 'My Public Shop', sub: 'Instagram-style storefront', roles: ['admin', 'branch_manager'] },
+  { id: 'chat', key: 'chat', ico: ico('message', 18), title: 'Chat / Contact Us', sub: 'WhatsApp support & sellers', roles: ['admin', 'branch_manager', 'inventory_manager', 'cashier'] },
+  { id: 'ai', key: 'ai', ico: ico('sparkles', 18), title: 'AI Assistant', sub: 'Voice & text business helper', roles: ['admin', 'branch_manager', 'inventory_manager', 'cashier'] },
   { id: 'users', key: 'users', ico: ico('shield', 18), title: 'Users & Activity', sub: 'Roles & audit trail', roles: ['admin'] },
   { id: 'backup', key: 'backup', ico: ico('box', 18), title: 'Universal Import & Export', sub: 'Migration, backup & account transfer', roles: ['admin', 'branch_manager', 'inventory_manager'] },
   { id: 'settings', key: 'settings', ico: ico('settings', 18), title: 'Brand & Settings', sub: 'Logo, currency & info', roles: ['admin'] }
@@ -1337,6 +1339,8 @@ function renderApp(shouldSave = true) {
       c.innerHTML = window.renderShopModule ? window.renderShopModule() : '';
       if (window.openMyPublicShop) setTimeout(() => window.openMyPublicShop(), 0);
       break;
+    case 'chat': c.innerHTML = window.renderContactUsModule ? window.renderContactUsModule() : ''; break;
+    case 'ai': c.innerHTML = window.renderAIAssistantModule ? window.renderAIAssistantModule() : ''; break;
     case 'branches': c.innerHTML = renderBranches(); break;
     case 'purchases': c.innerHTML = window.renderPurchasesModule(); break;
     case 'customers': c.innerHTML = window.renderCustomersModule(); break;

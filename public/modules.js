@@ -1003,6 +1003,39 @@ window.renderSettingsModule = function() {
     <div class="card" style="max-width:720px;">
       <div class="card-header">
         <div>
+          <h2 class="card-title">WhatsApp Contact Settings</h2>
+          <div class="text-muted">Configure your public WhatsApp number for shop &amp; product enquiries</div>
+        </div>
+        <span class="badge ${s.publicWhatsApp && s.whatsappShopEnabled !== false ? 'badge-green' : ''}">${s.publicWhatsApp && s.whatsappShopEnabled !== false ? 'Enabled' : 'Not Configured'}</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="grid-2">
+          <div>
+            <label class="text-muted">Country Code</label>
+            <select id="setWaCode" class="select">
+              ${['+971', '+966', '+965', '+974', '+973', '+968', '+91', '+92', '+44', '+1', '+63', '+20'].map(c => `<option value="${c}" ${(s.whatsappCountryCode || '+971') === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="text-muted">WhatsApp Number</label>
+            <input id="setWaNum" class="input" type="tel" value="${s.whatsappLocalNumber || ''}" placeholder="501234567" />
+          </div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
+          <input id="setWaShopEnabled" type="checkbox" ${s.whatsappShopEnabled !== false ? 'checked' : ''} />
+          <span>Show WhatsApp Contact on Public Shop Profile</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
+          <input id="setWaProdEnabled" type="checkbox" ${s.whatsappProductEnabled !== false ? 'checked' : ''} />
+          <span>Enable Product-Specific WhatsApp Enquiries</span>
+        </label>
+        <button class="btn-primary" onclick="saveWhatsAppSettings()">Save WhatsApp Settings</button>
+      </div>
+    </div>
+
+    <div class="card" style="max-width:720px;">
+      <div class="card-header">
+        <div>
           <h2 class="card-title">Universal Backup, Import &amp; Export</h2>
           <div class="text-muted">Export complete business data (ZIP/JSON/CSV + images) or restore on another device</div>
         </div>
@@ -1063,6 +1096,26 @@ window.disconnectSellerPayPal = function() {
   erp.settings.paypalClientId = '';
   logAudit('Disconnected PayPal account');
   showToast('PayPal account disconnected');
+  renderApp(true);
+};
+
+window.saveWhatsAppSettings = function() {
+  const code = (document.getElementById('setWaCode')?.value || '+971').trim();
+  const raw = (document.getElementById('setWaNum')?.value || '').replace(/[^0-9]/g, '');
+  const shopEnabled = Boolean(document.getElementById('setWaShopEnabled')?.checked);
+  const prodEnabled = Boolean(document.getElementById('setWaProdEnabled')?.checked);
+  if (raw && (raw.length < 6 || raw.length > 14)) {
+    showToast('Enter a valid WhatsApp phone number (6-14 digits)');
+    return;
+  }
+  const full = raw ? `${code}${raw}` : '';
+  erp.settings.whatsappCountryCode = code;
+  erp.settings.whatsappLocalNumber = raw;
+  erp.settings.publicWhatsApp = full;
+  erp.settings.whatsappShopEnabled = shopEnabled;
+  erp.settings.whatsappProductEnabled = prodEnabled;
+  logAudit(`Updated WhatsApp settings (${full || 'cleared'})`);
+  showToast('WhatsApp settings saved');
   renderApp(true);
 };
 

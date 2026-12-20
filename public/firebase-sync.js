@@ -523,6 +523,45 @@ async function initFirebase() {
       return true;
     };
 
+    const mergeArraysByKey = (primary, secondary, keyField) => {
+      const map = new Map();
+      (Array.isArray(primary) ? primary : []).forEach(item => {
+        if (item && item[keyField] !== undefined) map.set(String(item[keyField]), item);
+      });
+      (Array.isArray(secondary) ? secondary : []).forEach(item => {
+        if (item && item[keyField] !== undefined) {
+          const k = String(item[keyField]);
+          if (!map.has(k)) map.set(k, item);
+        }
+      });
+      return Array.from(map.values());
+    };
+
+    const guardPayloadSize = (payload) => {
+      try {
+        if (JSON.stringify(payload).length <= 820000) return payload;
+        payload.auditLogs = (payload.auditLogs || []).slice(0, 40);
+        payload.backupHistory = (payload.backupHistory || []).slice(0, 2);
+        if (JSON.stringify(payload).length <= 850000) return payload;
+        payload.stockHistory = (payload.stockHistory || []).slice(0, 120);
+        if (JSON.stringify(payload).length <= 880000) return payload;
+        // Strip oversized inline base64 images from cloud payload copy if doc nears 1MB limit
+        payload.products = (payload.products || []).map(p => {
+          if (p && typeof p.image === 'string' && p.image.startsWith('data:') && p.image.length > 28000) {
+            return { ...p, image: '' };
+          }
+          return p;
+        });
+        payload.expenses = (payload.expenses || []).map(e => {
+          if (e && typeof e.photoUrl === 'string' && e.photoUrl.startsWith('data:') && e.photoUrl.length > 28000) {
+            return { ...e, photoUrl: '' };
+          }
+          return e;
+        });
+      } catch (e) {}
+      return payload;
+    };
+
     window.pushToFirebase = (state, meta = {}) => {
       if (!_db || !_setDocFn) return;
       if (!_dbRef || !_authInstance || !_authInstance.currentUser) {
@@ -543,15 +582,34 @@ async function initFirebase() {
             ...meta,
             updatedBy: maskSyncUser(meta.updatedBy)
           };
-          const payload = extractSyncPayload(state, safeMeta);
+          const payload = guardPayloadSize(extractSyncPayload(state, safeMeta));
           _lastPushIso = payload.updatedAt;
+          let mergedCloudData = null;
           await runTransaction(_db, async (tx) => {
             const cur = await tx.get(_dbRef);
-            const curVer = cur.exists() ? Number(cur.data().version || 0) : 0;
+            const curData = cur.exists() ? cur.data() : null;
+            const curVer = curData ? Number(curData.version || 0) : 0;
+            const localVer = Number(state.version || 0);
+            if (curData && curVer > localVer) {
+              // Merge newer cloud records so concurrent device edits are never lost
+              payload.sales = mergeArraysByKey(payload.sales, curData.sales, 'id');
+              payload.expenses = mergeArraysByKey(payload.expenses, curData.expenses, 'id');
+              payload.purchases = mergeArraysByKey(payload.purchases, curData.purchases, 'id');
+              payload.customers = mergeArraysByKey(payload.customers, curData.customers, 'id');
+              payload.suppliers = mergeArraysByKey(payload.suppliers, curData.suppliers, 'id');
+              payload.branches = mergeArraysByKey(payload.branches, curData.branches, 'id');
+              payload.stockHistory = mergeArraysByKey(payload.stockHistory, curData.stockHistory, 'id');
+              payload.cashLedger = mergeArraysByKey(payload.cashLedger, curData.cashLedger, 'id');
+              payload.products = mergeArraysByKey(payload.products, curData.products, 'sku');
+              mergedCloudData = payload;
+            }
             payload.version = curVer + 1;
-            tx.set(_dbRef, payload, { merge: true });
+            tx.set(_dbRef, guardPayloadSize(payload), { merge: true });
           });
           state.version = payload.version;
+          if (mergedCloudData && window.applyRemoteState) {
+            window.applyRemoteState(mergedCloudData, _currentAccountKey);
+          }
           window._pendingPushState = null;
           window._fbSyncState.lastSyncAt = payload.updatedAt;
           window._fbSyncState.lastUpdatedBy = maskSyncUser(payload.updatedBy);
@@ -562,8 +620,12 @@ async function initFirebase() {
           window._pendingPushState = { state, meta };
           window._fbSyncState.error = err && (err.code || err.message) ? `${err.code || ''} ${err.message || ''}`.trim() : 'Write failed';
           setSyncStatus('Sync Failed • Retry', 'queued');
-          if (err && err.code === 'permission-denied' && window.showToast) {
-            window.showToast('Cloud sync permission denied. Please sign in again.');
+          if (window.showToast) {
+            if (err && err.code === 'permission-denied') {
+              window.showToast('Cloud sync permission denied. Please sign in again.');
+            } else {
+              window.showToast(`Cloud sync error (${err && err.code ? err.code : 'retry'}): Tap Sync badge to retry`);
+            }
           }
         }
       }, 150);

@@ -606,6 +606,10 @@
       }
     });
 
+    if (updated > 0 && typeof window.reconcileZeroPriceSales === 'function') {
+      window.reconcileZeroPriceSales('', true);
+    }
+
     return { added, updated };
   }
 

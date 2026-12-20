@@ -218,7 +218,9 @@ window.applyRemoteState = function(remote, key) {
   let needsBackfillPush = false;
   try {
     const isInitialMerge = !window._initialCloudPulled;
+    const hasPendingLocal = Boolean(window._pendingPushState);
     window._initialCloudPulled = true;
+    if (remote.version) erp.version = Number(remote.version);
 
     const idKeys = [
       ['products', 'sku'],
@@ -239,7 +241,7 @@ window.applyRemoteState = function(remote, key) {
 
     idKeys.forEach(([k, idField]) => {
       if (Array.isArray(remote[k])) {
-        if (isInitialMerge && Array.isArray(erp[k]) && erp[k].length > 0) {
+        if ((isInitialMerge || hasPendingLocal) && Array.isArray(erp[k]) && erp[k].length > 0) {
           const merged = mergeUniqueByKey(remote[k], erp[k], idField);
           if (merged.length > remote[k].length) needsBackfillPush = true;
           erp[k] = merged;
@@ -261,6 +263,9 @@ window.applyRemoteState = function(remote, key) {
       erp.investors.forEach(inv => {
         if (window.isMainOwnerEmail && window.isMainOwnerEmail(inv.email)) inv.email = '';
       });
+    }
+    if (typeof window.reconcileZeroPriceSales === 'function') {
+      window.reconcileZeroPriceSales('', true);
     }
     if (erp.selectedBranchId && erp.selectedBranchId !== 'ALL' && !(erp.branches || []).some(b => b.id === erp.selectedBranchId)) {
       erp.selectedBranchId = 'ALL';
@@ -675,11 +680,61 @@ function getStockBadge(qty, min) {
   return '<span class="badge badge-green">In Stock</span>';
 }
 function getSaleFinancials(sale) {
-  const total = Number(sale.totalAmount || 0);
-  const cogs = (sale.items || []).reduce((s, i) => s + Number(i.unitCost || 0) * Number(i.qty || 0), 0);
+  const prods = erp.products || [];
+  let total = Number(sale.totalAmount || 0);
+  if (total <= 0 && Array.isArray(sale.items) && sale.items.length) {
+    const calcTot = sale.items.reduce((s, i) => {
+      const p = Number(i.unitPrice || 0) > 0 ? Number(i.unitPrice) : Number((prods.find(x => x.sku === i.sku) || {}).sellingPrice || 0);
+      return s + p * Number(i.qty || 1);
+    }, 0) - Number(sale.discount || 0);
+    if (calcTot > 0) total = Math.max(0, calcTot);
+  }
+  const cogs = (sale.items || []).reduce((s, i) => {
+    const c = Number(i.unitCost || 0) > 0 ? Number(i.unitCost) : Number((prods.find(x => x.sku === i.sku) || {}).purchasePrice || 0);
+    return s + c * Number(i.qty || 0);
+  }, 0);
   const paid = Number(sale.amountPaid || 0);
   return { total, cogs, profit: total - cogs, paid, balance: Math.max(0, total - paid) };
 }
+
+window.reconcileZeroPriceSales = function(targetSku = '', skipSave = false) {
+  const prods = erp.products || [];
+  let changedCount = 0;
+  (erp.sales || []).forEach(sale => {
+    if (!Array.isArray(sale.items)) return;
+    let saleChanged = false;
+    sale.items.forEach(it => {
+      if (targetSku && it.sku !== targetSku) return;
+      const prod = prods.find(p => p.sku === it.sku);
+      if (!prod) return;
+      if (Number(it.unitCost || 0) <= 0 && Number(prod.purchasePrice || 0) > 0) {
+        it.unitCost = Number(prod.purchasePrice);
+        saleChanged = true;
+      }
+      if (Number(it.unitPrice || 0) <= 0 && Number(prod.sellingPrice || 0) > 0) {
+        it.unitPrice = Number(prod.sellingPrice);
+        saleChanged = true;
+      }
+    });
+    if (saleChanged) {
+      if (Number(sale.totalAmount || 0) <= 0) {
+        const sub = sale.items.reduce((s, i) => s + Number(i.unitPrice || 0) * Number(i.qty || 1), 0);
+        const newTot = Math.max(0, sub - Number(sale.discount || 0));
+        if (newTot > 0) {
+          sale.totalAmount = newTot;
+          if (String(sale.status || '').toLowerCase() === 'paid' && Number(sale.amountPaid || 0) <= 0) {
+            sale.amountPaid = newTot;
+          }
+        }
+      }
+      changedCount++;
+    }
+  });
+  if (changedCount > 0 && !skipSave) {
+    saveERP();
+  }
+  return changedCount;
+};
 function generateBarcodeSVG(code) {
   const str = String(code || '2470001');
   let bars = '', x = 4;
@@ -2031,8 +2086,8 @@ function saveAddTabProduct(existingSku) {
   const desc = sizeEl ? sizeEl.value.trim() : '';
   const targetBranch = erp.selectedBranchId !== 'ALL' ? erp.selectedBranchId : erp.branches[0].id;
 
-  if (!name || sell <= 0) {
-    showToast('Enter Item Name and Selling Price');
+  if (!name) {
+    showToast('Enter Item Name');
     return;
   }
   if (!stockDate) {
@@ -2058,8 +2113,9 @@ function saveAddTabProduct(existingSku) {
     if (delta !== 0) {
       erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku: existingSku, branchId: targetBranch, beforeQty: before, changeQty: delta, afterQty: qty, reason: 'Manual Stock Update', user: currentUser()?.name || 'Owner' });
     }
-    logAudit(`Updated ${existingSku}: ${name} (${stockDate})`);
-    showToast(`${existingSku} updated`);
+    const updatedSales = window.reconcileZeroPriceSales ? window.reconcileZeroPriceSales(existingSku, true) : 0;
+    logAudit(`Updated ${existingSku}: ${name} (${stockDate})${updatedSales ? ` • Reconciled ${updatedSales} zero-price sale(s)` : ''}`);
+    showToast(updatedSales ? `${existingSku} updated (${updatedSales} past sale(s) updated)` : `${existingSku} updated`);
   } else {
     const sku = (document.getElementById('addItemId').value || '').trim() || getNextSequentialSKU();
     const branchStock = {};
@@ -3466,8 +3522,8 @@ document.addEventListener('error', (e) => {
 }, true);
 
 function compressImageFile(file, opts = {}) {
-  const maxDim = opts.maxDim || 480;
-  const targetBytes = (opts.targetKB || 40) * 1024;
+  const maxDim = opts.maxDim || 380;
+  const targetBytes = (opts.targetKB || 22) * 1024;
   return new Promise((resolve, reject) => {
     const finishFromImg = (img, revokeUrl) => {
       try {
@@ -3621,7 +3677,7 @@ function saveProduct(existingSku) {
   const name = document.getElementById('mProdName').value.trim();
   const stockDate = (document.getElementById('mProdDate')?.value || '').trim();
   const sellingPrice = parseFloat(document.getElementById('mProdSell').value) || 0;
-  if (!name || sellingPrice <= 0) { showToast('Product name & selling price required'); return; }
+  if (!name) { showToast('Product name required'); return; }
   if (!stockDate) { showToast('Please select a Stock Date'); return; }
   const brId = document.getElementById('mProdBranch')?.value || (erp.branches[0]?.id || 'BR-01');
   const newQty = Math.max(0, parseInt(document.getElementById('mProdQty')?.value, 10) || 0);
@@ -3651,7 +3707,8 @@ function saveProduct(existingSku) {
     if (delta !== 0) {
       erp.stockHistory.unshift({ id: 'STK-' + (erp.stockHistory.length + 101), date: nowStr(), sku: existingSku, branchId: brId, beforeQty: before, changeQty: delta, afterQty: newQty, reason, user: currentUser()?.name || 'Owner' });
     }
-    logAudit(`Updated ${existingSku}`);
+    const updatedSales = window.reconcileZeroPriceSales ? window.reconcileZeroPriceSales(existingSku, true) : 0;
+    logAudit(`Updated ${existingSku}${updatedSales ? ` • Reconciled ${updatedSales} zero-price sale(s)` : ''}`);
   } else {
     const sku = getNextSequentialSKU();
     const branchStock = {};

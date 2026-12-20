@@ -1042,7 +1042,7 @@ window.renderSettingsModule = function() {
           <div class="card-header">
             <div>
               <h2 class="card-title">Google Sheets &amp; Excel Integration</h2>
-              <div class="text-muted">Bidirectional 16-tab accounting workbook &amp; offline .xlsx export</div>
+              <div class="text-muted">Bidirectional 7-tab app-style workbook &amp; styled .xlsx export</div>
             </div>
             <span class="badge ${gsBadge}">${gsStatus}</span>
           </div>

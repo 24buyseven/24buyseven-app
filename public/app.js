@@ -898,6 +898,11 @@ async function activateAccountSession(accountKey, userObj) {
       } catch (e) {
         window._initialCloudPulled = true;
       }
+      if (window.autoEnsureGoogleSheets) {
+        window.autoEnsureGoogleSheets();
+      } else {
+        setTimeout(() => { if (window.autoEnsureGoogleSheets) window.autoEnsureGoogleSheets(); }, 500);
+      }
     } else {
       window._initialCloudPulled = true;
     }
@@ -1312,6 +1317,7 @@ function logout() {
   window._initialCloudPulled = false;
   window._pendingPushState = null;
   window._session2FAVerified = false;
+  try { sessionStorage.removeItem('24buyseven_gs_token'); sessionStorage.removeItem('24buyseven_gs_exp'); } catch (e) {}
   pendingImg = '';
   pendingExpBlob = null;
   pendingExpPreview = '';
@@ -3234,6 +3240,14 @@ function openProfileModal() {
       </div>
       <div id="profSlugStatus" class="text-muted" style="font-size:11px;"></div>
     </div>
+    ${erp.settings.googleSheetUrl ? `
+    <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+      <div style="min-width:0;">
+        <div class="field-label" style="margin:0;">Connected Google Sheet</div>
+        <div class="text-muted wrap-text" style="font-size:11px;">${erp.settings.googleSheetName || '24BuySeven Business Workbook'} • ${erp.settings.googleSheetStatus || 'Connected'}</div>
+      </div>
+      <a href="${erp.settings.googleSheetUrl}" target="_blank" rel="noopener noreferrer" class="btn-outline" style="white-space:nowrap;text-decoration:none;display:inline-flex;align-items:center;gap:4px;">Open Google Sheet</a>
+    </div>` : ''}
     <button class="btn-primary w-full" onclick="saveProfileModal()">Save Profile</button>
     <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
       <strong class="font-display" style="font-size:13px;">Change Password</strong>

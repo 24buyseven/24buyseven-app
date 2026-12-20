@@ -157,8 +157,20 @@ async function initFirebase() {
     window._fbSyncState.hasCloud = true;
     setSyncStatus('Live Cloud', 'live');
 
+    function saveGoogleSheetsToken(res) {
+      try {
+        const cred = GoogleAuthProvider.credentialFromResult(res);
+        const token = cred && cred.accessToken;
+        if (token) {
+          sessionStorage.setItem('24buyseven_gs_token', token);
+          sessionStorage.setItem('24buyseven_gs_exp', String(Date.now() + 50 * 60 * 1000));
+        }
+      } catch (e) {}
+    }
+
     getRedirectResult(_authInstance).then((res) => {
       if (res && res.user) {
+        saveGoogleSheetsToken(res);
         if (window.onFirebaseRedirectUser) window.onFirebaseRedirectUser(res.user);
         else window._pendingRedirectUser = res.user;
       }
@@ -193,10 +205,13 @@ async function initFirebase() {
     window.firebaseGoogleSignIn = async () => {
       await setPersistence(_authInstance, browserLocalPersistence);
       const provider = new GoogleAuthProvider();
+      provider.addScope('https://www.googleapis.com/auth/drive.file');
+      provider.addScope('https://www.googleapis.com/auth/spreadsheets');
       provider.setCustomParameters({ prompt: 'select_account' });
       try {
-        const cred = await signInWithPopup(_authInstance, provider);
-        return cred.user;
+        const res = await signInWithPopup(_authInstance, provider);
+        saveGoogleSheetsToken(res);
+        return res.user;
       } catch (err) {
         if (
           err && (

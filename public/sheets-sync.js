@@ -518,6 +518,78 @@
     return { id: sheetId, name: title, webViewLink: created.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${sheetId}` };
   }
 
+  let _autoProvisionRunning = false;
+  window.startSheetsAutoSync = function() {
+    clearInterval(_sheetsPollTimer);
+    _sheetsPollTimer = setInterval(() => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      const st = getErp();
+      if (!st || !st.settings || !st.settings.googleSheetId) return;
+      const tok = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
+      if (!tok) return;
+      if (Number(st.settings.googleSheetPending || 0) > 0) {
+        window.pushToGoogleSheets(true);
+      } else {
+        window.pullFromGoogleSheets(true);
+      }
+    }, 45000);
+  };
+
+  if (!window._gsLifecycleBound) {
+    window._gsLifecycleBound = true;
+    window.addEventListener('online', () => {
+      const st = getErp();
+      if (st && st.settings && st.settings.googleSheetId && Number(st.settings.googleSheetPending || 0) > 0) {
+        window.pushToGoogleSheets(true);
+      } else if (st && st.settings && st.settings.googleSheetId) {
+        window.pullFromGoogleSheets(true);
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        const st = getErp();
+        if (st && st.settings && st.settings.googleSheetId) {
+          window.pullFromGoogleSheets(true);
+        }
+      }
+    });
+  }
+
+  window.autoEnsureGoogleSheets = async function() {
+    if (_autoProvisionRunning) return;
+    const st = getErp();
+    if (!st || !st.settings) return;
+    const token = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
+    if (!token) return;
+    const ak = resolveAk();
+    _autoProvisionRunning = true;
+    try {
+      let file = await findExistingWorkbook(token, ak, st.settings.googleSheetId);
+      let isNew = false;
+      if (!file) {
+        file = await createWorkbookInDrive(token, st, ak);
+        isNew = true;
+      }
+      const changed = st.settings.googleSheetId !== file.id;
+      st.settings.googleSheetId = file.id;
+      st.settings.googleSheetName = file.name;
+      st.settings.googleSheetUrl = file.webViewLink || `https://docs.google.com/spreadsheets/d/${file.id}`;
+      const u = window.currentUser ? window.currentUser() : null;
+      if (u && u.email) st.settings.googleSheetEmail = u.email;
+      await window.pushToGoogleSheets(true);
+      window.startSheetsAutoSync();
+      if (isNew || changed) {
+        if (window.logAudit) window.logAudit(`${isNew ? 'Auto-created' : 'Auto-linked'} Google Sheets workbook (${file.name})`);
+        if (window.saveERP) window.saveERP();
+        if (isNew && window.showToast) window.showToast(`Created Google Sheet: ${file.name}`);
+      }
+    } catch (err) {
+      st.settings.googleSheetError = err.message || 'Auto-sync note';
+    } finally {
+      _autoProvisionRunning = false;
+    }
+  };
+
   window.connectAndProvisionGoogleSheets = async function() {
     if (!window.authorizeGoogleSheets) {
       window.showToast('Google authorization requires live Firebase Hosting.');
@@ -542,6 +614,7 @@
       st.settings.googleSheetEmail = authRes.email;
       st.settings.googleSheetStatus = 'Synchronizing';
       await window.pushToGoogleSheets(true);
+      window.startSheetsAutoSync();
       if (window.logAudit) window.logAudit(`${isNew ? 'Created' : 'Reconnected'} Google Sheets workbook (${file.name})`);
       if (window.saveERP) window.saveERP();
       window.showToast(isNew ? 'Created 16-tab Google Sheets workbook & synced!' : 'Reconnected to existing Google Sheets workbook!');
@@ -557,6 +630,11 @@
   window.pushToGoogleSheets = async function(immediate = false) {
     const st = getErp();
     if (!st || !st.settings || !st.settings.googleSheetId) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      st.settings.googleSheetPending = Number(st.settings.googleSheetPending || 0) + 1;
+      st.settings.googleSheetStatus = 'Pending (Offline)';
+      return;
+    }
     const token = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
     if (!token) {
       st.settings.googleSheetPending = Number(st.settings.googleSheetPending || 0) + 1;
@@ -598,17 +676,20 @@
     _sheetsPushTimer = setTimeout(runPush, 1500);
   };
 
-  window.pullFromGoogleSheets = async function() {
+  window.pullFromGoogleSheets = async function(quiet = false) {
     const st = getErp();
     if (!st || !st.settings || !st.settings.googleSheetId) {
-      window.showToast('No Google Sheets workbook linked yet.');
+      if (!quiet) window.showToast('No Google Sheets workbook linked yet.');
       return;
     }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const token = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
     if (!token) {
-      window.showToast('Please click Reconnect Google Sheets to authorize.');
+      if (!quiet) window.showToast('Please click Reconnect Google Sheets to authorize.');
       return;
     }
+    if (_sheetsSyncing) return;
+    _sheetsSyncing = true;
     try {
       st.settings.googleSheetStatus = 'Synchronizing';
       const ranges = ['Products & Inventory!A2:S1000', 'Expenses!A2:I1000', 'Customers!A2:H1000'].map(r => `ranges=${encodeURIComponent(r)}`).join('&');
@@ -680,17 +761,24 @@
 
       st.settings.googleSheetStatus = 'Up to Date';
       st.settings.googleSheetLastSync = new Date().toISOString();
+      st.settings.googleSheetError = '';
       if (added || updated) {
         if (window.logAudit) window.logAudit(`Pulled from Google Sheets: ${added} added, ${updated} updated`);
         if (window.saveERP) window.saveERP();
       }
-      window.showToast(`Sheets Sync: ${added} added, ${updated} updated`);
-      if (window.renderApp) window.renderApp(false);
+      if (!quiet || added || updated) {
+        window.showToast(`Sheets Sync: ${added} added, ${updated} updated`);
+        if (window.renderApp) window.renderApp(false);
+      } else if (window.renderApp && st.activeNav === 'settings') {
+        window.renderApp(false);
+      }
     } catch (err) {
       st.settings.googleSheetStatus = 'Error';
       st.settings.googleSheetError = err.message || 'Pull failed';
-      window.showToast(st.settings.googleSheetError);
-      if (window.renderApp) window.renderApp(false);
+      if (!quiet) window.showToast(st.settings.googleSheetError);
+      if (window.renderApp && (!quiet || st.activeNav === 'settings')) window.renderApp(false);
+    } finally {
+      _sheetsSyncing = false;
     }
   };
 

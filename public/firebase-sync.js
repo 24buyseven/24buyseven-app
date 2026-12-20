@@ -212,6 +212,36 @@ async function initFirebase() {
       }
     };
 
+    window.getGoogleSheetsAccessToken = () => {
+      try {
+        const tok = sessionStorage.getItem('24buyseven_gs_token') || '';
+        const exp = Number(sessionStorage.getItem('24buyseven_gs_exp') || 0);
+        if (!tok || (exp && Date.now() > exp)) return '';
+        return tok;
+      } catch (e) { return ''; }
+    };
+
+    window.authorizeGoogleSheets = async () => {
+      await setPersistence(_authInstance, browserLocalPersistence);
+      const provider = new GoogleAuthProvider();
+      provider.addScope('https://www.googleapis.com/auth/drive.file');
+      provider.addScope('https://www.googleapis.com/auth/spreadsheets');
+      provider.setCustomParameters({ prompt: 'consent', access_type: 'online' });
+      const res = await signInWithPopup(_authInstance, provider);
+      const cred = GoogleAuthProvider.credentialFromResult(res);
+      const token = cred && cred.accessToken;
+      if (!token) throw new Error('Google did not return a Sheets access token');
+      try {
+        sessionStorage.setItem('24buyseven_gs_token', token);
+        sessionStorage.setItem('24buyseven_gs_exp', String(Date.now() + 50 * 60 * 1000));
+      } catch (e) {}
+      return {
+        accessToken: token,
+        email: (res.user && res.user.email ? res.user.email.trim().toLowerCase() : ''),
+        name: (res.user && res.user.displayName) || ''
+      };
+    };
+
     window.firebaseEmailSignUp = async (email, password) => {
       await setPersistence(_authInstance, browserLocalPersistence);
       const cred = await createUserWithEmailAndPassword(_authInstance, email, password);

@@ -1033,6 +1033,44 @@ window.renderSettingsModule = function() {
       </div>
     </div>
 
+    ${(() => {
+      const gsId = s.googleSheetId || '';
+      const gsStatus = gsId ? (s.googleSheetStatus || 'Connected') : 'Not Connected';
+      const gsBadge = gsStatus === 'Up to Date' || gsStatus === 'Connected' ? 'badge-green' : (gsStatus === 'Error' || gsStatus === 'Authorization Required' ? 'badge-red' : 'badge-gold');
+      return `
+        <div class="card" style="max-width:720px;">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Google Sheets &amp; Excel Integration</h2>
+              <div class="text-muted">Bidirectional 16-tab accounting workbook &amp; offline .xlsx export</div>
+            </div>
+            <span class="badge ${gsBadge}">${gsStatus}</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div class="card" style="background:var(--bg-elevated);font-size:12px;display:flex;flex-direction:column;gap:4px;">
+              <div><strong>Google Account:</strong> ${s.googleSheetEmail || 'Not authorized yet'}</div>
+              <div><strong>Workbook:</strong> ${s.googleSheetName || 'None created yet'}</div>
+              <div><strong>Last Sync:</strong> ${s.googleSheetLastSync ? s.googleSheetLastSync.slice(0, 16).replace('T', ' ') : 'Never'} ${s.googleSheetPending ? `• Pending: ${s.googleSheetPending}` : ''} ${s.googleSheetFailedCount ? `• Failed: ${s.googleSheetFailedCount}` : ''}</div>
+              ${s.googleSheetError ? `<div class="text-red">${s.googleSheetError}</div>` : ''}
+              <div class="text-muted" style="font-size:11px;">Note: Sharing a workbook in Google Drive exposes its contents to anyone granted access. Automatic sync runs while an authorized session is active; offline changes queue safely.</div>
+            </div>
+            <div class="grid-2">
+              <button class="btn-primary" onclick="connectAndProvisionGoogleSheets()">${gsId ? 'Reconnect / Sync Google Sheets' : 'Connect Google Sheets'}</button>
+              <button class="btn-outline" onclick="downloadExcelWorkbook()">Download .xlsx Workbook</button>
+            </div>
+            ${gsId ? `
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+                <button class="btn-outline" onclick="pushToGoogleSheets(true)">Push to Sheets</button>
+                <button class="btn-outline" onclick="pullFromGoogleSheets()">Pull from Sheets</button>
+                <a class="btn-outline" style="text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;" href="${s.googleSheetUrl}" target="_blank" rel="noopener">Open Sheet</a>
+              </div>
+            ` : ''}
+            <button class="btn-ghost w-full" style="color:var(--gold);font-size:12px;" onclick="linkExistingGoogleSheetPrompt()">Link Existing Workbook by URL / File ID →</button>
+          </div>
+        </div>
+      `;
+    })()}
+
     <div class="card" style="max-width:720px;">
       <div class="card-header">
         <div>

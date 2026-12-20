@@ -1,15 +1,17 @@
-const CACHE_NAME = '24buyseven-v42';
+const CACHE_NAME = '24buyseven-v43';
 const ASSETS = [
   '/',
   '/index.html',
-  '/styles.css?v=40',
-  '/data.js?v=40',
-  '/modules.js?v=40',
-  '/backup.js?v=40',
-  '/shop.js?v=40',
-  '/ai-assistant.js?v=40',
-  '/app.js?v=40',
-  '/firebase-sync.js?v=40',
+  '/styles.css?v=43',
+  '/data.js?v=43',
+  '/modules.js?v=43',
+  '/backup.js?v=43',
+  '/sheets-sync.js?v=43',
+  '/security-2fa.js?v=43',
+  '/shop.js?v=43',
+  '/ai-assistant.js?v=43',
+  '/app.js?v=43',
+  '/firebase-sync.js?v=43',
   '/manifest.webmanifest',
   '/assets/app_icon_512x512.png'
 ];

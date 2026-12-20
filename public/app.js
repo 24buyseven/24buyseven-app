@@ -115,6 +115,11 @@ let uiState = {
   prodStatus: 'ALL',
   salesSearch: '',
   salesFilter: 'ALL',   // ALL | Paid | Unpaid | Online | Offline
+  salesCategory: 'ALL',
+  salesDatePreset: 'all', // today | yesterday | 7d | 30d | month | last_month | year | all | custom
+  salesFrom: '',
+  salesTo: '',
+  salesDrillCategory: '',
   expSearch: '',
   custType: 'ALL',
   advanceOpen: false,
@@ -200,6 +205,9 @@ function saveERP() {
   }
   if (window.syncSellerMarketplace && u && ['admin', 'branch_manager', 'inventory_manager'].includes(u.role)) {
     window.syncSellerMarketplace(erp);
+  }
+  if (window.pushToGoogleSheets && u && ['admin', 'branch_manager', 'inventory_manager'].includes(u.role)) {
+    window.pushToGoogleSheets(false);
   }
 }
 
@@ -761,11 +769,11 @@ function renderAuth() {
           <span>Continue with Google</span>
         </button>
 
-        <div class="divider-or">or sign in with email / phone</div>
+        <div class="divider-or">or sign in with email / username</div>
 
         <div>
-          <label class="field-label" for="loginId">Email or Phone Number</label>
-          <input id="loginId" class="input" type="text" placeholder="Enter your email or phone" autocomplete="username" />
+          <label class="field-label" for="loginId">Email, Username or Phone</label>
+          <input id="loginId" class="input" type="text" placeholder="Enter your email, username or phone" autocomplete="username" />
         </div>
         <div>
           <label class="field-label" for="loginPass">Password</label>
@@ -779,6 +787,10 @@ function renderAuth() {
         <div>
           <label class="field-label" for="regName">Full Name / Store Name</label>
           <input id="regName" class="input" placeholder="e.g. Sarah Ahmed" />
+        </div>
+        <div>
+          <label class="field-label" for="regUsername">Username (Optional, unique)</label>
+          <input id="regUsername" class="input" placeholder="e.g. sarah_store" autocomplete="username" />
         </div>
         <div>
           <label class="field-label" for="regEmail">Email Address</label>
@@ -848,6 +860,25 @@ async function activateAccountSession(accountKey, userObj) {
   try { localStorage.setItem(storageKeyForAccount(accountKey), JSON.stringify(erp)); } catch (e) {}
 
   const cur = currentUser();
+  if (cur && cur.twoFactorEnabled && cur.twoFactorSecret && !window._session2FAVerified && window.prompt2FAChallenge) {
+    erp.currentUserId = null;
+    window._activeAccountKey = '';
+    renderApp(false);
+    window.prompt2FAChallenge(cur.twoFactorSecret, cur.twoFactorRecoveryHashes || [], async (usedRecIdx) => {
+      window._session2FAVerified = true;
+      if (usedRecIdx >= 0 && Array.isArray(cur.twoFactorRecoveryHashes)) {
+        cur.twoFactorRecoveryHashes.splice(usedRecIdx, 1);
+      }
+      erp.currentUserId = cur.id;
+      window._activeAccountKey = accountKey;
+      if (usedRecIdx >= 0) saveERP();
+      showToast(`Signed in as ${cur.name}`);
+      renderApp(false);
+      if (window.bindAccountFirebaseSync) window.bindAccountFirebaseSync(accountKey, true);
+    });
+    return;
+  }
+
   showToast(`Signed in as ${cur ? cur.name : 'Store Owner'}`);
   renderApp(false);
 
@@ -1050,9 +1081,17 @@ function quickLogin(userId) {
 }
 
 async function handleLogin() {
-  const id = (document.getElementById('loginId')?.value || '').trim().toLowerCase();
+  const rawId = (document.getElementById('loginId')?.value || '').trim().toLowerCase();
   const pass = document.getElementById('loginPass')?.value || '';
-  if (!id || !pass) { showToast('Enter your email/phone and password'); return; }
+  if (!rawId || !pass) { showToast('Enter your email, username, or phone and password'); return; }
+
+  // Resolve username to registered email if identifier has no @
+  let id = rawId;
+  if (!id.includes('@')) {
+    const accts = getLocalAccounts();
+    const byUser = Object.values(accts).find(a => a && a.username && a.username.toLowerCase() === id);
+    if (byUser && byUser.email) id = byUser.email.trim().toLowerCase();
+  }
 
   if (window.firebaseReady) await window.firebaseReady;
 
@@ -1084,7 +1123,7 @@ async function handleLogin() {
     } catch (e) {
       const code = e && e.code ? e.code : '';
       if (code === 'auth/wrong-password' || code === 'auth/invalid-credential' || code === 'auth/user-not-found') {
-        showToast('Incorrect email or password (or this email uses Continue with Google / Forgot Password).');
+        showToast('Incorrect email/username or password (or this email uses Continue with Google).');
         return;
       }
       if (code === 'auth/too-many-requests') {
@@ -1109,7 +1148,9 @@ async function handleLogin() {
   if (!window._fbSyncState?.hasCloud || !id.includes('@')) {
     const accounts = getLocalAccounts();
     const matched = Object.values(accounts).find(a =>
-      ((a.email && a.email.toLowerCase() === id) || (a.phone && a.phone.toLowerCase() === id)) && a.passwordHash === pass
+      ((a.email && a.email.toLowerCase() === id) ||
+       (a.username && a.username.toLowerCase() === rawId) ||
+       (a.phone && a.phone.toLowerCase() === rawId)) && a.passwordHash === pass
     );
     if (matched) {
       if (window.firebaseEmailSignUp && matched.email && matched.email.includes('@') && pass.length >= 6) {
@@ -1121,20 +1162,27 @@ async function handleLogin() {
     }
   }
 
-  showToast('Invalid email/phone or password');
+  showToast('Invalid email/username or password');
 }
 
 async function handleRegister() {
   const name = (document.getElementById('regName')?.value || '').trim();
+  const usernameRaw = (document.getElementById('regUsername')?.value || '').trim().toLowerCase();
+  const username = usernameRaw ? usernameRaw.replace(/[^a-z0-9_]/g, '') : '';
   const email = (document.getElementById('regEmail')?.value || '').trim().toLowerCase();
   const phone = (document.getElementById('regPhone')?.value || '').trim();
   const pass = document.getElementById('regPass')?.value || '';
   if (!name || (!email && !phone) || !pass) { showToast('Fill all required fields'); return; }
   if (pass.length < 6) { showToast('Password must be at least 6 characters'); return; }
 
+  const accounts = getLocalAccounts();
+  if (username && Object.values(accounts).some(a => a && a.username && a.username.toLowerCase() === username)) {
+    showToast('Username already taken. Choose a different username.');
+    return;
+  }
+
   if (window.firebaseReady) await window.firebaseReady;
 
-  const accounts = getLocalAccounts();
   const lookupKey = email || phone.toLowerCase();
   if (accounts[lookupKey] && !window.firebaseEmailSignUp) {
     showToast('Account already exists. Please sign in.');
@@ -1168,7 +1216,7 @@ async function handleRegister() {
   }
 
   const accountKey = window.getAccountKey(email || phone);
-  const userObj = { id: uid, name, businessName: name, email, phone, role: 'admin', accountKey };
+  const userObj = { id: uid, name, username, businessName: name, email, phone, role: 'admin', accountKey };
   saveLocalAccountRecord(lookupKey, window.firebaseEmailSignUp ? userObj : { ...userObj, passwordHash: pass });
   recordAuthActivity('Sign Up', userObj, 'Email');
   activateAccountSession(accountKey, userObj);
@@ -1263,6 +1311,7 @@ function logout() {
   window._activeAccountKey = '';
   window._initialCloudPulled = false;
   window._pendingPushState = null;
+  window._session2FAVerified = false;
   pendingImg = '';
   pendingExpBlob = null;
   pendingExpPreview = '';
@@ -2060,8 +2109,52 @@ function renderSales() {
   const displayTotal = uiState.saleCustomTotal !== '' ? uiState.saleCustomTotal : calcTotal;
   const defaultBr = brId !== 'ALL' ? brId : erp.branches[0].id;
 
+  const today = todayDate();
+  const yest = shiftDateStr(today, -1);
+  const d7 = shiftDateStr(today, -6);
+  const d30 = shiftDateStr(today, -29);
+  const ym = today.slice(0, 7);
+  const yr = today.slice(0, 4);
+  const [ty, tm] = today.split('-').map(Number);
+  const pm = tm === 1 ? 12 : tm - 1;
+  const py = tm === 1 ? ty - 1 : ty;
+  const lastYm = `${py}-${String(pm).padStart(2, '0')}`;
+
+  const salePieces = (s) => (s.items || []).reduce((a, i) => a + Number(i.qty || 1), 0);
+  let todayPieces = 0, todayTx = 0, todayRev = 0, yestPieces = 0, last7Pieces = 0, monthPieces = 0, allPieces = 0;
+  branchSales.forEach(s => {
+    const pc = salePieces(s);
+    const dt = String(s.date || '').slice(0, 10);
+    allPieces += pc;
+    if (dt === today) { todayPieces += pc; todayTx += 1; todayRev += Number(s.totalAmount || 0); }
+    if (dt === yest) yestPieces += pc;
+    if (dt >= d7 && dt <= today) last7Pieces += pc;
+    if (dt.startsWith(ym)) monthPieces += pc;
+  });
+
+  const prodCatMap = {};
+  (erp.products || []).forEach(p => { prodCatMap[p.sku] = p.category || 'General'; });
+  const dynamicCats = [...new Set([...(erp.products || []).map(p => p.category).filter(Boolean), ...(erp.settings.productCategories || [])])];
+
   const q = uiState.salesSearch.toLowerCase();
   const filteredSales = branchSales.filter(item => {
+    const dt = String(item.date || '').slice(0, 10);
+    const dp = uiState.salesDatePreset || 'all';
+    if (dp === 'today' && dt !== today) return false;
+    if (dp === 'yesterday' && dt !== yest) return false;
+    if (dp === '7d' && (dt < d7 || dt > today)) return false;
+    if (dp === '30d' && (dt < d30 || dt > today)) return false;
+    if (dp === 'month' && !dt.startsWith(ym)) return false;
+    if (dp === 'last_month' && !dt.startsWith(lastYm)) return false;
+    if (dp === 'year' && !dt.startsWith(yr)) return false;
+    if (dp === 'custom') {
+      if (uiState.salesFrom && dt < uiState.salesFrom) return false;
+      if (uiState.salesTo && dt > uiState.salesTo) return false;
+    }
+    if (uiState.salesCategory !== 'ALL') {
+      const hasCat = (item.items || []).some(it => (prodCatMap[it.sku] || 'General') === uiState.salesCategory);
+      if (!hasCat) return false;
+    }
     if (uiState.salesFilter === 'Paid' && item.status !== 'Paid') return false;
     if (uiState.salesFilter === 'Unpaid' && item.status !== 'Unpaid' && item.status !== 'Partial') return false;
     if (uiState.salesFilter === 'Online' && item.channel !== 'Online') return false;
@@ -2069,6 +2162,39 @@ function renderSales() {
     if (q && !JSON.stringify(item).toLowerCase().includes(q)) return false;
     return true;
   });
+
+  // Category-wise & Product-level breakdown from filteredSales
+  const catSummary = {};
+  const prodDrill = {};
+  filteredSales.forEach(s => {
+    (s.items || []).forEach(it => {
+      const cat = prodCatMap[it.sku] || 'General';
+      if (uiState.salesCategory !== 'ALL' && cat !== uiState.salesCategory) return;
+      const qty = Number(it.qty || 1);
+      const rev = Number(it.unitPrice || 0) * qty;
+      const cost = Number(it.unitCost || 0) * qty;
+      if (!catSummary[cat]) catSummary[cat] = { skus: new Set(), pieces: 0, rev: 0, cost: 0 };
+      catSummary[cat].skus.add(it.sku);
+      catSummary[cat].pieces += qty;
+      catSummary[cat].rev += rev;
+      catSummary[cat].cost += cost;
+
+      const pKey = `${cat}::${it.sku}`;
+      if (!prodDrill[pKey]) prodDrill[pKey] = { cat, sku: it.sku, name: it.name, pieces: 0, rev: 0, cost: 0 };
+      prodDrill[pKey].pieces += qty;
+      prodDrill[pKey].rev += rev;
+      prodDrill[pKey].cost += cost;
+    });
+  });
+  const catRows = Object.keys(catSummary).map(c => ({
+    cat: c,
+    productsSold: catSummary[c].skus.size,
+    pieces: catSummary[c].pieces,
+    rev: catSummary[c].rev,
+    profit: catSummary[c].rev - catSummary[c].cost
+  })).sort((a, b) => b.rev - a.rev);
+  const activeDrillCat = uiState.salesDrillCategory || (uiState.salesCategory !== 'ALL' ? uiState.salesCategory : '');
+  const drillRows = activeDrillCat ? Object.values(prodDrill).filter(x => x.cat === activeDrillCat).sort((a, b) => b.pieces - a.pieces) : [];
 
   return `
     <!-- Top Summary Card (Total sale till now / EXPENSES / NET PROFIT) -->
@@ -2139,10 +2265,64 @@ function renderSales() {
       <button class="btn-primary w-full" onclick="submitQuickSale()">SOLD</button>
     </div>
 
+    <!-- Volume & Period Summary Strip -->
+    <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="font-display nowrap" style="font-weight:700;font-size:14px;">Sales Volume &amp; Category Analytics</span>
+        <span class="badge badge-gold">${filteredSales.length} matching sales</span>
+      </div>
+      <div class="rep-chip-row">
+        <div class="card" style="flex:0 0 auto;padding:7px 10px;background:var(--bg-elevated);"><div class="text-muted" style="font-size:10px;">Today</div><div class="font-display tabular" style="font-size:13px;font-weight:700;">${todayPieces} pcs • ${todayTx} tx</div><div class="text-gold tabular" style="font-size:11px;">${fmt(todayRev)}</div></div>
+        <div class="card" style="flex:0 0 auto;padding:7px 10px;background:var(--bg-elevated);"><div class="text-muted" style="font-size:10px;">Yesterday</div><div class="font-display tabular" style="font-size:13px;font-weight:700;">${yestPieces} pcs</div></div>
+        <div class="card" style="flex:0 0 auto;padding:7px 10px;background:var(--bg-elevated);"><div class="text-muted" style="font-size:10px;">Last 7 Days</div><div class="font-display tabular" style="font-size:13px;font-weight:700;">${last7Pieces} pcs</div></div>
+        <div class="card" style="flex:0 0 auto;padding:7px 10px;background:var(--bg-elevated);"><div class="text-muted" style="font-size:10px;">This Month</div><div class="font-display tabular" style="font-size:13px;font-weight:700;">${monthPieces} pcs</div></div>
+        <div class="card" style="flex:0 0 auto;padding:7px 10px;background:var(--bg-elevated);"><div class="text-muted" style="font-size:10px;">All Time</div><div class="font-display tabular" style="font-size:13px;font-weight:700;">${allPieces} pcs</div></div>
+      </div>
+
+      ${catRows.length > 0 ? `
+        <div class="table-scroll">
+          <table style="width:100%;border-collapse:collapse;font-size:12px;">
+            <thead>
+              <tr style="border-bottom:1px solid var(--border);color:var(--text-muted);text-align:left;">
+                <th style="padding:5px 4px;">Category</th>
+                <th style="padding:5px 4px;text-align:right;">Products</th>
+                <th style="padding:5px 4px;text-align:right;">Pieces</th>
+                <th style="padding:5px 4px;text-align:right;">Revenue</th>
+                ${canProfit ? `<th style="padding:5px 4px;text-align:right;">Gross Profit</th>` : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${catRows.map(r => `
+                <tr style="border-bottom:1px solid var(--border);cursor:pointer;${activeDrillCat===r.cat?'background:rgba(230,161,34,0.10);':''}" onclick="uiState.salesDrillCategory=(uiState.salesDrillCategory==='${r.cat}'?'':'${r.cat}'); renderApp(false)">
+                  <td style="padding:6px 4px;font-weight:600;color:var(--gold);">${r.cat}</td>
+                  <td class="tabular" style="padding:6px 4px;text-align:right;">${r.productsSold}</td>
+                  <td class="tabular" style="padding:6px 4px;text-align:right;font-weight:700;">${r.pieces}</td>
+                  <td class="tabular" style="padding:6px 4px;text-align:right;">${fmt(r.rev)}</td>
+                  ${canProfit ? `<td class="tabular text-green" style="padding:6px 4px;text-align:right;">${fmt(r.profit)}</td>` : ''}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : ''}
+
+      ${drillRows.length > 0 ? `
+        <div class="card" style="background:var(--bg-elevated);padding:8px 10px;display:flex;flex-direction:column;gap:4px;">
+          <div style="font-weight:700;font-size:12px;color:var(--gold);">${activeDrillCat} — Product Breakdown</div>
+          ${drillRows.map(d => `
+            <div style="display:flex;justify-content:space-between;font-size:11.5px;border-top:1px solid var(--border);padding-top:4px;">
+              <span>${d.name} (${d.sku})</span>
+              <span class="tabular"><strong>${d.pieces} pcs</strong> • ${fmt(d.rev)}</span>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+    </div>
+
     <!-- Today / Recent Sales Feed -->
     <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="font-display nowrap" style="font-weight:700;font-size:14px;">Recent • ${branchSales.length} sales</span>
+        <span class="font-display nowrap" style="font-weight:700;font-size:14px;">Recent • ${filteredSales.length} of ${branchSales.length} sales</span>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
           <button class="btn-outline" style="padding:4px 9px;min-height:28px;font-size:11px;" onclick="exportBusinessPackage('sales')">Export Sales</button>
           <button class="btn-outline" style="padding:4px 9px;min-height:28px;font-size:11px;" onclick="openImportFilePicker('sales')">Import Sales</button>
@@ -2151,16 +2331,42 @@ function renderSales() {
           ` : ''}
         </div>
       </div>
-      <div class="chip-row" style="padding:0;">
+
+      <div class="rep-chip-row">
+        ${[
+          ['all', 'All Time'], ['today', 'Today'], ['yesterday', 'Yesterday'],
+          ['7d', 'Last 7 Days'], ['30d', 'Last 30 Days'], ['month', 'This Month'],
+          ['last_month', 'Last Month'], ['year', 'This Year'], ['custom', 'Custom']
+        ].map(([k, lbl]) => `
+          <button class="chip ${(uiState.salesDatePreset||'all')===k?'active':''}" onclick="uiState.salesDatePreset='${k}'; renderApp(false)">${lbl}</button>
+        `).join('')}
+      </div>
+      ${uiState.salesDatePreset === 'custom' ? `
+        <div class="grid-2">
+          <div><label class="field-label">From</label><input type="date" class="input" value="${uiState.salesFrom}" onchange="uiState.salesFrom=this.value; renderApp(false)" /></div>
+          <div><label class="field-label">To</label><input type="date" class="input" value="${uiState.salesTo}" onchange="uiState.salesTo=this.value; renderApp(false)" /></div>
+        </div>
+      ` : ''}
+
+      <div class="rep-chip-row">
         ${['ALL', 'Paid', 'Unpaid', 'Online', 'Offline'].map(f => `
-          <button class="chip ${uiState.salesFilter===f?'active':''}" style="padding:5px 11px;font-size:11.5px;" onclick="uiState.salesFilter='${f}'; renderApp(false)">${f==='ALL'?'All':f}</button>
+          <button class="chip ${uiState.salesFilter===f?'active':''}" onclick="uiState.salesFilter='${f}'; renderApp(false)">${f==='ALL'?'All':f}</button>
         `).join('')}
       </div>
     </div>
 
-    <div>
-      <label class="field-label" for="salesSearchInput">Search Sales History</label>
-      <input id="salesSearchInput" class="input" placeholder="Search invoice #, customer, item..." value="${uiState.salesSearch}" oninput="uiState.salesSearch=this.value; renderApp(false)" />
+    <div class="grid-2">
+      <div>
+        <label class="field-label" for="salesSearchInput">Search Sales History</label>
+        <input id="salesSearchInput" class="input" placeholder="Invoice #, customer, item..." value="${uiState.salesSearch}" oninput="uiState.salesSearch=this.value; renderApp(false)" />
+      </div>
+      <div>
+        <label class="field-label" for="salesCatSelect">Category</label>
+        <select id="salesCatSelect" class="select" onchange="uiState.salesCategory=this.value; uiState.salesDrillCategory=''; renderApp(false)">
+          <option value="ALL" ${uiState.salesCategory==='ALL'?'selected':''}>All Categories</option>
+          ${dynamicCats.map(c => `<option value="${c}" ${uiState.salesCategory===c?'selected':''}>${c}</option>`).join('')}
+        </select>
+      </div>
     </div>
 
     <div style="display:flex;flex-direction:column;gap:8px;">
@@ -3041,6 +3247,7 @@ function openProfileModal() {
       </div>
       <button class="btn-outline w-full" onclick="changeProfilePassword()">Update Password</button>
     </div>
+    ${window.renderProfile2FASection ? window.renderProfile2FASection(u) : ''}
     <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:6px;">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <strong class="font-display" style="font-size:13px;">Active Sessions (Live)</strong>

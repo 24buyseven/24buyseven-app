@@ -1042,7 +1042,7 @@ window.renderSettingsModule = function() {
           <div class="card-header">
             <div>
               <h2 class="card-title">Google Sheets &amp; Excel Integration</h2>
-              <div class="text-muted">Bidirectional 7-tab app-style workbook &amp; styled .xlsx export</div>
+              <div class="text-muted">Bidirectional 6-tab workbook with product &amp; receipt pictures</div>
             </div>
             <span class="badge ${gsBadge}">${gsStatus}</span>
           </div>
@@ -1058,6 +1058,10 @@ window.renderSettingsModule = function() {
               <button class="btn-primary" onclick="connectAndProvisionGoogleSheets()">${gsId ? 'Reconnect / Sync Google Sheets' : 'Connect Google Sheets'}</button>
               <button class="btn-outline" onclick="downloadExcelWorkbook()">Download .xlsx Workbook</button>
             </div>
+            <label class="btn-outline w-full" style="text-align:center;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">
+              Import Updated .xlsx (Sync Excel → App)
+              <input type="file" accept=".xlsx" onchange="importExcelWorkbook(this)" style="display:none;" />
+            </label>
             ${gsId ? `
               <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
                 <button class="btn-outline" onclick="pushToGoogleSheets(true)">Push to Sheets</button>

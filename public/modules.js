@@ -360,6 +360,7 @@ function submitPurchase() {
   p.purchasePrice = unitCost;
   p.totalPurchased = Number(p.totalPurchased || 0) + qty;
   p.updatedAt = nowStr();
+  if (window.reconcileZeroPriceSales) window.reconcileZeroPriceSales(sku, true);
 
   if (amountPaid > 0) {
     const br = erp.branches.find(b => b.id === branchId);

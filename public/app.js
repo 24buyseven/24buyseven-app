@@ -724,6 +724,8 @@ window.reconcileZeroPriceSales = function(targetSku = '', skipSave = false) {
           sale.totalAmount = newTot;
           if (String(sale.status || '').toLowerCase() === 'paid' && Number(sale.amountPaid || 0) <= 0) {
             sale.amountPaid = newTot;
+            const br = (erp.branches || []).find(b => b.id === sale.branchId);
+            if (br) br.cashBalance = Number(br.cashBalance || 0) + newTot;
           }
         }
       }
@@ -1000,7 +1002,9 @@ window.onFirebaseAuthRestored = function(fbUser) {
           window._pendingPushState = null;
           window.pushToFirebase(p.state, p.meta);
         }
-      }).catch(() => {});
+      }).catch(() => {
+        window._initialCloudPulled = true;
+      });
     }
   }
 };
@@ -2233,8 +2237,11 @@ function renderSales() {
       const cat = prodCatMap[it.sku] || 'General';
       if (uiState.salesCategory !== 'ALL' && cat !== uiState.salesCategory) return;
       const qty = Number(it.qty || 1);
-      const rev = Number(it.unitPrice || 0) * qty;
-      const cost = Number(it.unitCost || 0) * qty;
+      const prodObj = (erp.products || []).find(p => p.sku === it.sku);
+      const effSell = Number(it.unitPrice || 0) > 0 ? Number(it.unitPrice) : Number((prodObj && prodObj.sellingPrice) || 0);
+      const effCost = Number(it.unitCost || 0) > 0 ? Number(it.unitCost) : Number((prodObj && prodObj.purchasePrice) || 0);
+      const rev = effSell * qty;
+      const cost = effCost * qty;
       if (!catSummary[cat]) catSummary[cat] = { skus: new Set(), pieces: 0, rev: 0, cost: 0 };
       catSummary[cat].skus.add(it.sku);
       catSummary[cat].pieces += qty;
@@ -3695,7 +3702,7 @@ function saveProduct(existingSku) {
     wholesalePrice: existing ? (existing.wholesalePrice || sellingPrice) : sellingPrice,
     supplierId: existing ? (existing.supplierId || '') : (erp.suppliers[0]?.id || ''),
     description: existing ? (existing.description || '') : '',
-    image: pendingImg || window.FALLBACK_IMG,
+    image: pendingImg || (existing ? existing.image : window.FALLBACK_IMG),
     updatedAt: nowStr()
   };
   if (existing) {

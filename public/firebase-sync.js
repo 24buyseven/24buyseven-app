@@ -240,19 +240,27 @@ async function initFirebase() {
       provider.addScope('https://www.googleapis.com/auth/drive.file');
       provider.addScope('https://www.googleapis.com/auth/spreadsheets');
       provider.setCustomParameters({ prompt: 'consent', access_type: 'online' });
-      const res = await signInWithPopup(_authInstance, provider);
-      const cred = GoogleAuthProvider.credentialFromResult(res);
-      const token = cred && cred.accessToken;
-      if (!token) throw new Error('Google did not return a Sheets access token');
       try {
-        sessionStorage.setItem('24buyseven_gs_token', token);
-        sessionStorage.setItem('24buyseven_gs_exp', String(Date.now() + 50 * 60 * 1000));
-      } catch (e) {}
-      return {
-        accessToken: token,
-        email: (res.user && res.user.email ? res.user.email.trim().toLowerCase() : ''),
-        name: (res.user && res.user.displayName) || ''
-      };
+        const res = await signInWithPopup(_authInstance, provider);
+        const cred = GoogleAuthProvider.credentialFromResult(res);
+        const token = cred && cred.accessToken;
+        if (!token) throw new Error('Google did not return a Sheets access token');
+        try {
+          sessionStorage.setItem('24buyseven_gs_token', token);
+          sessionStorage.setItem('24buyseven_gs_exp', String(Date.now() + 50 * 60 * 1000));
+        } catch (e) {}
+        return {
+          accessToken: token,
+          email: (res.user && res.user.email ? res.user.email.trim().toLowerCase() : ''),
+          name: (res.user && res.user.displayName) || ''
+        };
+      } catch (err) {
+        if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment')) {
+          await signInWithRedirect(_authInstance, provider);
+          throw new Error('Redirecting to Google for authorization...');
+        }
+        throw err;
+      }
     };
 
     window.firebaseEmailSignUp = async (email, password) => {
@@ -523,7 +531,7 @@ async function initFirebase() {
       return true;
     };
 
-    const mergeArraysByKey = (primary, secondary, keyField) => {
+    const mergeArraysByKey = (primary, secondary, keyField, preferNewer = false) => {
       const map = new Map();
       (Array.isArray(primary) ? primary : []).forEach(item => {
         if (item && item[keyField] !== undefined) map.set(String(item[keyField]), item);
@@ -531,7 +539,14 @@ async function initFirebase() {
       (Array.isArray(secondary) ? secondary : []).forEach(item => {
         if (item && item[keyField] !== undefined) {
           const k = String(item[keyField]);
-          if (!map.has(k)) map.set(k, item);
+          if (!map.has(k)) {
+            map.set(k, item);
+          } else if (preferNewer) {
+            const cur = map.get(k);
+            const t1 = String((cur && (cur.updatedAt || cur.createdAt)) || '');
+            const t2 = String((item && (item.updatedAt || item.createdAt)) || '');
+            if (t2 > t1) map.set(k, item);
+          }
         }
       });
       return Array.from(map.values());
@@ -600,7 +615,7 @@ async function initFirebase() {
               payload.branches = mergeArraysByKey(payload.branches, curData.branches, 'id');
               payload.stockHistory = mergeArraysByKey(payload.stockHistory, curData.stockHistory, 'id');
               payload.cashLedger = mergeArraysByKey(payload.cashLedger, curData.cashLedger, 'id');
-              payload.products = mergeArraysByKey(payload.products, curData.products, 'sku');
+              payload.products = mergeArraysByKey(payload.products, curData.products, 'sku', true);
               mergedCloudData = payload;
             }
             payload.version = curVer + 1;

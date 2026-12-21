@@ -117,6 +117,7 @@
     const outStockCount = prods.filter(p => Object.values(p.branchStock || {}).reduce((a, b) => a + Number(b || 0), 0) <= 0).length;
     const unpaidCustCount = sales.filter(s => String(s.status || '').toLowerCase() === 'unpaid' || Number(s.totalAmount || 0) > Number(s.amountPaid || 0)).length;
     const unpaidSuppCount = purchases.filter(p => String(p.status || '').toLowerCase() === 'unpaid').length;
+    const outstandingCust = sales.reduce((sum, x) => sum + Math.max(0, Number(x.totalAmount || 0) - Number(x.amountPaid || 0)), 0);
     const todaySales = sales.filter(s => String(s.date || '').startsWith(todayStr)).reduce((sum, s) => sum + Number(s.totalAmount || 0), 0);
 
     // 1. Dashboard (Exact Reference Layout: Navy Banner + KPI Cards + Financial Summary vs Live Alerts + Branch Summary)
@@ -134,7 +135,7 @@
       ['Operating Expenses', '=D5', '', 'Out of Stock Products', outStockCount, outStockCount > 0 ? 'Out of Stock' : 'OK'],
       ['Net Profit', '=C5', '', 'Unpaid Customer Invoices', unpaidCustCount, unpaidCustCount > 0 ? 'Follow Up' : 'OK'],
       ['Total Purchases', '=E5', '', 'Unpaid Supplier Invoices', unpaidSuppCount, unpaidSuppCount > 0 ? 'Pay Soon' : 'OK'],
-      [`Today's Sales (${todayStr})`, todaySales, '', 'Outstanding Customer Due', `=SUM(Sales!I2:I5000)-SUM(Sales!J2:J5000)`, 'Monitor'],
+      [`Today's Sales (${todayStr})`, todaySales, '', 'Outstanding Customer Due', outstandingCust, outstandingCust > 0 ? 'Follow Up' : 'Clear'],
       [],
       ['BRANCH PERFORMANCE SUMMARY', '', '', '', '', ''],
       ['Branch Name', 'Location', 'Stock Units', `Total Sales (${cur})`, `Expenses (${cur})`, `Est. Profit (${cur})`],

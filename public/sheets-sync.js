@@ -1070,18 +1070,26 @@
     const m = raw.match(/\/d\/([a-zA-Z0-9_-]+)/) || [null, raw];
     const id = m[1];
     if (!id || id.length < 10) { window.showToast('Enter a valid Google Sheet URL or ID'); return; }
-    const token = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
-    if (!token) { window.showToast('Please authorize Google Sheets first'); return; }
+    let token = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
+    const st = getErp();
     try {
+      if (!token) {
+        if (!window.authorizeGoogleSheets) { window.showToast('Google authorization requires live Firebase Hosting.'); return; }
+        const authRes = await window.authorizeGoogleSheets();
+        token = authRes.accessToken;
+        if (authRes.email) st.settings.googleSheetEmail = authRes.email;
+      }
       const meta = await gsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}?fields=spreadsheetId,properties.title,spreadsheetUrl`, token);
-      const st = getErp();
       st.settings.googleSheetId = meta.spreadsheetId;
       st.settings.googleSheetName = (meta.properties && meta.properties.title) || 'Linked Workbook';
       st.settings.googleSheetUrl = meta.spreadsheetUrl || `https://docs.google.com/spreadsheets/d/${meta.spreadsheetId}`;
       st.settings.googleSheetStatus = 'Connected';
+      st.settings.googleSheetError = '';
       window.closeModal();
+      await window.pushToGoogleSheets(true);
+      window.startSheetsAutoSync();
       if (window.saveERP) window.saveERP();
-      window.showToast(`Linked workbook: ${st.settings.googleSheetName}`);
+      window.showToast(`Linked & synced: ${st.settings.googleSheetName}`);
       if (window.renderApp) window.renderApp(false);
     } catch (err) {
       window.showToast('Could not access workbook: ' + err.message);

@@ -41,7 +41,7 @@ service cloud.firestore {
 
       allow write: if ownsAccount(shopId)
         || (shopId.matches('^_presence_.*') && ownsAccount(shopId.replace('^_presence_', '')))
-        || (isSignedIn() && shopId.matches('^_team_.*') && isMainOwner())
+        || (isSignedIn() && shopId.matches('^_team_.*') && (isMainOwner() || (request.resource.data.businessKey != null && ownsAccount(request.resource.data.businessKey))))
         || (isSignedIn() && (shopId == '_user_registry' || shopId == '_marketing_subscribers' || shopId == '_email_marketing'));
     }
 

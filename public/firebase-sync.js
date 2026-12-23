@@ -138,7 +138,7 @@ async function initFirebase() {
   try {
     const { initializeApp, getApps, deleteApp } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js');
     const { getFirestore, doc, setDoc, getDoc, getDocs, deleteDoc, collection, onSnapshot, runTransaction, enableIndexedDbPersistence } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js');
-    const { getAuth, GoogleAuthProvider, EmailAuthProvider, reauthenticateWithCredential, setPersistence, browserLocalPersistence, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
+    const { getAuth, GoogleAuthProvider, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, setPersistence, browserLocalPersistence, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword, verifyBeforeUpdateEmail, updateEmail, signOut } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js');
     const { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } = await import('https://www.gstatic.com/firebasejs/11.0.0/firebase-storage.js');
 
     const app = getApps().length ? getApps()[0] : initializeApp(config);
@@ -293,6 +293,51 @@ async function initFirebase() {
         return true;
       }
       return false;
+    };
+
+    window.firebaseUpdateEmail = async (newEmailRaw, currentPassword) => {
+      const newEmail = String(newEmailRaw || '').trim().toLowerCase();
+      if (!newEmail || !newEmail.includes('@')) throw new Error('Enter a valid email address');
+      if (!_authInstance || !_authInstance.currentUser) {
+        return { mode: 'local', email: newEmail };
+      }
+      const user = _authInstance.currentUser;
+      const hasPasswordProvider = (user.providerData || []).some(p => p.providerId === 'password');
+      if (hasPasswordProvider && currentPassword && user.email) {
+        const cred = EmailAuthProvider.credential(user.email, currentPassword);
+        await reauthenticateWithCredential(user, cred);
+      }
+      try {
+        await verifyBeforeUpdateEmail(user, newEmail);
+        return { mode: 'verification_sent', email: newEmail };
+      } catch (err) {
+        if (err && err.code === 'auth/requires-recent-login') {
+          if (!hasPasswordProvider) {
+            await reauthenticateWithPopup(user, new GoogleAuthProvider());
+            await verifyBeforeUpdateEmail(user, newEmail);
+            return { mode: 'verification_sent', email: newEmail };
+          }
+          throw err;
+        }
+        if (err && err.code === 'auth/operation-not-allowed') {
+          await updateEmail(user, newEmail);
+          return { mode: 'updated', email: newEmail };
+        }
+        throw err;
+      }
+    };
+
+    window.disableTeamMemberInCloud = async (emailRaw, businessKey) => {
+      const email = String(emailRaw || '').trim().toLowerCase();
+      if (!email || !_db || !_docFn || !_setDocFn) return false;
+      const safeKey = email.replace(/[^a-z0-9]/g, '_');
+      await _setDocFn(_docFn(_db, 'shops', `_team_${safeKey}`), {
+        email,
+        businessKey: businessKey || _currentAccountKey || 'main',
+        status: 'Disabled',
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
+      return true;
     };
 
     window.uploadExpensePhoto = async (uidOrKey, expenseId, blob) => {

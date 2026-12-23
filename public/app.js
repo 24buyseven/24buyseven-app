@@ -3313,6 +3313,29 @@ function openProfileModal() {
     </div>` : ''}
     <button class="btn-primary w-full" onclick="saveProfileModal()">Save Profile</button>
     <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+      <strong class="font-display" style="font-size:13px;">Change Sign-up Email</strong>
+      <div class="grid-2">
+        <div><label class="field-label">New Sign-up Email</label><input id="profNewEmail" class="input" type="email" placeholder="newemail@example.com" autocomplete="email" /></div>
+        <div><label class="field-label">Current Password</label>${pwFieldHTML('profEmailPass', 'If password login', 'autocomplete="current-password"')}</div>
+      </div>
+      <button type="button" class="btn-outline w-full" onclick="changeProfileEmail()">Update Sign-up Email</button>
+    </div>
+    <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong class="font-display" style="font-size:13px;">Secondary Login Email</strong>
+        ${erp.settings.secondaryEmail ? `<span class="badge badge-green">Active</span>` : `<span class="badge">Optional</span>`}
+      </div>
+      <div class="text-muted" style="font-size:11px;">Add an alternate email so you can also sign in (Google or Password) to this same business account.</div>
+      <div class="grid-2">
+        <div><label class="field-label">Secondary Email</label><input id="profSecondaryEmail" class="input" type="email" value="${erp.settings.secondaryEmail || ''}" placeholder="alternate@example.com" autocomplete="email" /></div>
+        <div><label class="field-label">Password (Optional)</label>${pwFieldHTML('profSecondaryPass', 'Min 6 chars for password login', 'autocomplete="new-password"')}</div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn-outline" style="flex:1;" onclick="saveSecondaryEmail()">Save Secondary Email</button>
+        ${erp.settings.secondaryEmail ? `<button type="button" class="btn-outline text-red" onclick="removeSecondaryEmail()">Remove</button>` : ''}
+      </div>
+    </div>
+    <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
       <strong class="font-display" style="font-size:13px;">Change Password</strong>
       <div>
         <label class="field-label">Current Password</label>
@@ -3421,6 +3444,157 @@ async function changeProfilePassword() {
   saveERP();
   closeModal();
   showToast('Password updated successfully');
+}
+
+async function changeProfileEmail() {
+  const newEmail = (document.getElementById('profNewEmail')?.value || '').trim().toLowerCase();
+  const currentPass = document.getElementById('profEmailPass')?.value || '';
+  if (!newEmail || !newEmail.includes('@')) {
+    showToast('Enter a valid new email address');
+    return;
+  }
+  const u = currentUser();
+  if (u && u.email && u.email.toLowerCase() === newEmail) {
+    showToast('New email is the same as your current email');
+    return;
+  }
+
+  let mode = 'local';
+  if (window.firebaseUpdateEmail) {
+    try {
+      const res = await window.firebaseUpdateEmail(newEmail, currentPass);
+      mode = (res && res.mode) || 'updated';
+    } catch (e) {
+      const code = e && e.code ? e.code : '';
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        showToast('Current password is incorrect');
+        return;
+      }
+      if (code === 'auth/email-already-in-use') {
+        showToast('This email is already used by another account. Use Secondary Login Email instead.');
+        return;
+      }
+      if (code === 'auth/requires-recent-login') {
+        showToast('Please enter your current password or sign out & sign back in first.');
+        return;
+      }
+      showToast((e && e.message) || 'Could not update sign-up email');
+      return;
+    }
+  }
+
+  const businessKey = window._activeAccountKey || 'main';
+  if (window.registerTeamMemberInCloud) {
+    await window.registerTeamMemberInCloud({
+      email: newEmail,
+      name: (u && u.name) || 'Store Owner',
+      role: (u && u.role) || 'admin',
+      branchId: (u && u.branchId) || 'ALL',
+      businessKey,
+      status: 'Active'
+    }, currentPass || (u && u.passwordHash) || '').catch(() => {});
+  }
+
+  if (u) {
+    if (mode !== 'verification_sent') {
+      u.email = newEmail;
+      if (window.isMainOwnerEmail && !window.isMainOwnerEmail(newEmail)) {
+        erp.settings.adminEmail = newEmail;
+      }
+    } else {
+      erp.settings.pendingPrimaryEmail = newEmail;
+    }
+    saveLocalAccountRecord(newEmail, {
+      id: u.id,
+      name: u.name,
+      email: newEmail,
+      role: u.role || 'admin',
+      branchId: u.branchId || 'ALL',
+      passwordHash: u.passwordHash || currentPass || '',
+      accountKey: businessKey
+    });
+  }
+  logAudit(`Requested sign-up email update to ${newEmail}`);
+  saveERP();
+  closeModal();
+  if (mode === 'verification_sent') {
+    showToast(`Verification link sent to ${newEmail}. Click it to complete the email change!`);
+  } else {
+    showToast(`Sign-up email updated to ${newEmail}`);
+  }
+  renderApp(false);
+}
+
+async function saveSecondaryEmail() {
+  const secEmail = (document.getElementById('profSecondaryEmail')?.value || '').trim().toLowerCase();
+  const secPass = document.getElementById('profSecondaryPass')?.value || '';
+  if (!secEmail || !secEmail.includes('@')) {
+    showToast('Enter a valid secondary email address');
+    return;
+  }
+  if (secPass && secPass.length < 6) {
+    showToast('Secondary password must be at least 6 characters');
+    return;
+  }
+  const u = currentUser();
+  if (u && u.email && u.email.toLowerCase() === secEmail) {
+    showToast('Secondary email must be different from your primary email');
+    return;
+  }
+
+  const businessKey = window._activeAccountKey || 'main';
+  const prevSec = (erp.settings.secondaryEmail || '').trim().toLowerCase();
+  if (prevSec && prevSec !== secEmail && window.disableTeamMemberInCloud) {
+    await window.disableTeamMemberInCloud(prevSec, businessKey).catch(() => {});
+  }
+
+  if (window.registerTeamMemberInCloud) {
+    try {
+      await window.registerTeamMemberInCloud({
+        email: secEmail,
+        name: (u && u.name) ? `${u.name} (Secondary)` : 'Secondary Login',
+        role: (u && u.role) || 'admin',
+        branchId: (u && u.branchId) || 'ALL',
+        businessKey,
+        status: 'Active'
+      }, secPass);
+    } catch (e) {
+      showToast('Could not save secondary email: ' + ((e && e.message) || 'Permission error'));
+      return;
+    }
+  }
+
+  erp.settings.secondaryEmail = secEmail;
+  if (u) u.secondaryEmail = secEmail;
+  saveLocalAccountRecord(secEmail, {
+    id: (u && u.id) || ('SEC-' + Date.now()),
+    name: (u && u.name) || 'Store Owner',
+    email: secEmail,
+    role: (u && u.role) || 'admin',
+    branchId: (u && u.branchId) || 'ALL',
+    passwordHash: secPass || (u && u.passwordHash) || '',
+    accountKey: businessKey
+  });
+
+  logAudit(`Saved secondary login email: ${secEmail}`);
+  saveERP();
+  openProfileModal();
+  showToast(`Secondary email ${secEmail} saved — you can now sign in with it!`);
+}
+
+async function removeSecondaryEmail() {
+  const secEmail = (erp.settings.secondaryEmail || '').trim().toLowerCase();
+  const businessKey = window._activeAccountKey || 'main';
+  if (secEmail && window.disableTeamMemberInCloud) {
+    await window.disableTeamMemberInCloud(secEmail, businessKey).catch(() => {});
+  }
+  erp.settings.secondaryEmail = '';
+  const u = currentUser();
+  if (u) u.secondaryEmail = '';
+  logAudit(`Removed secondary login email (${secEmail})`);
+  saveERP();
+  openProfileModal();
+  showToast('Secondary login email removed');
 }
 
 function openExportModal() {

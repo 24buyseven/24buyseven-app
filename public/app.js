@@ -3322,18 +3322,32 @@ function openProfileModal() {
     </div>
     <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
       <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong class="font-display" style="font-size:13px;">Secondary Login Email</strong>
-        ${erp.settings.secondaryEmail ? `<span class="badge badge-green">Active</span>` : `<span class="badge">Optional</span>`}
+        <strong class="font-display" style="font-size:13px;">Secondary / Additional Login Emails</strong>
+        <span class="badge ${((erp.settings.secondaryEmails && erp.settings.secondaryEmails.length) || erp.settings.secondaryEmail) ? 'badge-green' : ''}">${((erp.settings.secondaryEmails && erp.settings.secondaryEmails.length) || (erp.settings.secondaryEmail ? 1 : 0))} linked</span>
       </div>
-      <div class="text-muted" style="font-size:11px;">Add an alternate email so you can also sign in (Google or Password) to this same business account.</div>
+      <div class="text-muted" style="font-size:11px;">Add one or more alternate emails so you can also sign in (Google or Password) to this same business account.</div>
+      <div id="profSecondaryList" style="display:flex;flex-direction:column;gap:6px;">
+        ${(() => {
+          const list = Array.isArray(erp.settings.secondaryEmails) && erp.settings.secondaryEmails.length
+            ? erp.settings.secondaryEmails
+            : (erp.settings.secondaryEmail ? [{ email: erp.settings.secondaryEmail }] : []);
+          if (!list.length) return '<div class="text-muted" style="font-size:11px;">No secondary emails added yet.</div>';
+          return list.map(item => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elevated);">
+              <div style="min-width:0;display:flex;align-items:center;gap:6px;">
+                <span class="badge badge-green" style="font-size:10px;">Active</span>
+                <span class="wrap-text" style="font-size:12px;">${item.email}</span>
+              </div>
+              <button type="button" class="btn-outline text-red" style="min-height:28px;padding:2px 10px;font-size:11px;white-space:nowrap;" onclick="removeSecondaryEmail('${item.email}')">Remove</button>
+            </div>
+          `).join('');
+        })()}
+      </div>
       <div class="grid-2">
-        <div><label class="field-label">Secondary Email</label><input id="profSecondaryEmail" class="input" type="email" value="${erp.settings.secondaryEmail || ''}" placeholder="alternate@example.com" autocomplete="email" /></div>
+        <div><label class="field-label">Add Secondary Email</label><input id="profSecondaryEmail" class="input" type="email" value="" placeholder="alternate@example.com" autocomplete="email" /></div>
         <div><label class="field-label">Password (Optional)</label>${pwFieldHTML('profSecondaryPass', 'Min 6 chars for password login', 'autocomplete="new-password"')}</div>
       </div>
-      <div style="display:flex;gap:8px;">
-        <button type="button" class="btn-outline" style="flex:1;" onclick="saveSecondaryEmail()">Save Secondary Email</button>
-        ${erp.settings.secondaryEmail ? `<button type="button" class="btn-outline text-red" onclick="removeSecondaryEmail()">Remove</button>` : ''}
-      </div>
+      <button type="button" class="btn-outline w-full" onclick="saveSecondaryEmail()">+ Add Secondary Email</button>
     </div>
     <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
       <strong class="font-display" style="font-size:13px;">Change Password</strong>
@@ -3543,11 +3557,6 @@ async function saveSecondaryEmail() {
   }
 
   const businessKey = window._activeAccountKey || 'main';
-  const prevSec = (erp.settings.secondaryEmail || '').trim().toLowerCase();
-  if (prevSec && prevSec !== secEmail && window.disableTeamMemberInCloud) {
-    await window.disableTeamMemberInCloud(prevSec, businessKey).catch(() => {});
-  }
-
   if (window.registerTeamMemberInCloud) {
     try {
       await window.registerTeamMemberInCloud({
@@ -3564,8 +3573,15 @@ async function saveSecondaryEmail() {
     }
   }
 
-  erp.settings.secondaryEmail = secEmail;
-  if (u) u.secondaryEmail = secEmail;
+  if (!Array.isArray(erp.settings.secondaryEmails)) {
+    erp.settings.secondaryEmails = erp.settings.secondaryEmail ? [{ email: erp.settings.secondaryEmail, addedAt: nowStr() }] : [];
+  }
+  if (!erp.settings.secondaryEmails.some(x => String(x.email || '').toLowerCase() === secEmail)) {
+    erp.settings.secondaryEmails.push({ email: secEmail, addedAt: nowStr() });
+  }
+  erp.settings.secondaryEmail = erp.settings.secondaryEmails[0] ? erp.settings.secondaryEmails[0].email : secEmail;
+  if (u) u.secondaryEmail = erp.settings.secondaryEmail;
+
   saveLocalAccountRecord(secEmail, {
     id: (u && u.id) || ('SEC-' + Date.now()),
     name: (u && u.name) || 'Store Owner',
@@ -3576,25 +3592,31 @@ async function saveSecondaryEmail() {
     accountKey: businessKey
   });
 
-  logAudit(`Saved secondary login email: ${secEmail}`);
+  logAudit(`Added secondary login email: ${secEmail}`);
   saveERP();
   openProfileModal();
-  showToast(`Secondary email ${secEmail} saved — you can now sign in with it!`);
+  showToast(`Added ${secEmail} — you can now sign in with it!`);
 }
 
-async function removeSecondaryEmail() {
-  const secEmail = (erp.settings.secondaryEmail || '').trim().toLowerCase();
+async function removeSecondaryEmail(targetEmail) {
+  const secEmail = String(targetEmail || erp.settings.secondaryEmail || '').trim().toLowerCase();
+  if (!secEmail) return;
   const businessKey = window._activeAccountKey || 'main';
-  if (secEmail && window.disableTeamMemberInCloud) {
+  if (window.disableTeamMemberInCloud) {
     await window.disableTeamMemberInCloud(secEmail, businessKey).catch(() => {});
   }
-  erp.settings.secondaryEmail = '';
+  if (Array.isArray(erp.settings.secondaryEmails)) {
+    erp.settings.secondaryEmails = erp.settings.secondaryEmails.filter(x => String(x.email || '').toLowerCase() !== secEmail);
+  } else {
+    erp.settings.secondaryEmails = [];
+  }
+  erp.settings.secondaryEmail = erp.settings.secondaryEmails[0] ? erp.settings.secondaryEmails[0].email : '';
   const u = currentUser();
-  if (u) u.secondaryEmail = '';
+  if (u) u.secondaryEmail = erp.settings.secondaryEmail;
   logAudit(`Removed secondary login email (${secEmail})`);
   saveERP();
   openProfileModal();
-  showToast('Secondary login email removed');
+  showToast(`Removed ${secEmail}`);
 }
 
 function openExportModal() {

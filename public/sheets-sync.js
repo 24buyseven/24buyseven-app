@@ -31,7 +31,7 @@
     if (!s || s.startsWith('data:')) return '';
     if (s.startsWith('http://') || s.startsWith('https://')) return s;
     const origin = (typeof location !== 'undefined' && location.origin && location.origin.startsWith('http'))
-      ? location.origin : 'https://buy-seven.web.app';
+      ? location.origin : 'https://24buy7.org';
     return `${origin}/${s.replace(/^\/+/, '')}`;
   }
 

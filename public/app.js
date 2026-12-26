@@ -255,6 +255,7 @@ window.applyRemoteState = function(remote, key) {
     if (!Array.isArray(erp.stockTransfers)) erp.stockTransfers = erp.transfers;
     if (remote.settings && typeof remote.settings === 'object') {
       erp.settings = { ...erp.settings, ...remote.settings };
+      if (['24BuySeven', '24 Buy Seven'].includes(erp.settings.businessName)) erp.settings.businessName = '24buy7.org';
       if (window.isMainOwnerEmail && window.isMainOwnerEmail(erp.settings.adminEmail)) {
         erp.settings.adminEmail = '';
       }
@@ -2131,7 +2132,7 @@ function saveAddTabProduct(existingSku) {
       name,
       brand: '247 Studio',
       category,
-      description: desc || '24BuySeven item',
+      description: desc || '24buy7.org item',
       image: pendingImg || window.FALLBACK_IMG,
       supplierId: erp.suppliers[0]?.id || 'SUP-01',
       purchasePrice: cost,
@@ -3636,10 +3637,10 @@ function exportSalesCSV() {
   const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-  a.download = '24BuySeven_Sales.csv';
+  a.download = '24buy7.org_Sales.csv';
   a.click();
   closeModal();
-  showToast('Downloaded 24BuySeven_Sales.csv');
+  showToast('Downloaded 24buy7.org_Sales.csv');
 }
 
 function openProductDetail(sku) {
@@ -4238,7 +4239,7 @@ function exportMarketingCSV() {
   const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-  a.download = '24BuySeven_GoogleContacts_Subscribers.csv';
+  a.download = '24buy7.org_GoogleContacts_Subscribers.csv';
   a.click();
   showToast('Downloaded Google Contacts / Sheets CSV');
 }
@@ -4248,7 +4249,7 @@ function openGmailCampaign() {
   const list = getLocalMarketingList();
   if (!list.length) { showToast('No subscribers in mailing list yet'); return; }
   const bcc = encodeURIComponent(list.map(s => s.email).join(','));
-  const subj = encodeURIComponent(`${erp.settings.businessName || '24BuySeven'} — New Arrivals & Offers`);
+  const subj = encodeURIComponent(`${erp.settings.businessName || '24buy7.org'} — New Arrivals & Offers`);
   window.open(`https://mail.google.com/mail/?view=cm&fs=1&bcc=${bcc}&su=${subj}`, '_blank', 'noopener');
 }
 function deleteBranch(id) {

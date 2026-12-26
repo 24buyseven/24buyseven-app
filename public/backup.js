@@ -1,4 +1,4 @@
-// 24BuySeven — Universal Import, Export & Complete Account Transfer System (v2.0)
+// 24buy7.org — Universal Import, Export & Complete Account Transfer System (v2.0)
 // Zero-dependency CRC32 + STORE ZIP writer/reader, confidence-based duplicate detection,
 // field-level smart merge, account transfer verification, safety snapshots & rollback.
 
@@ -432,7 +432,7 @@
         name: u ? u.name : '',
         email: u ? u.email : '',
         role: u ? u.role : 'admin',
-        businessName: st.businessName || '24BuySeven',
+        businessName: st.businessName || '24buy7.org',
         exportedAt: new Date().toISOString()
       };
       data.preferences = {
@@ -471,7 +471,7 @@
     const integrityChecksum = crc32(te.encode(dataJson)).toString(16).toUpperCase();
 
     const manifest = {
-      app: '24BuySeven',
+      app: '24buy7.org',
       backupVersion: BACKUP_VERSION,
       schemaVersion: SCHEMA_VERSION,
       scope,
@@ -479,7 +479,7 @@
       exportedBy: u ? (u.name || u.email) : 'Owner',
       sourceAccountKey: ak,
       sourceEmail: u ? (u.email || '') : '',
-      businessName: st.businessName || '24BuySeven',
+      businessName: st.businessName || '24buy7.org',
       currency: st.currency || 'AED',
       includedCategories,
       counts,
@@ -509,7 +509,7 @@
       sizeBytes: blob.size,
       sizeLabel: fmtBytes(blob.size),
       counts,
-      accountName: `${st.businessName || '24BuySeven'} (${u ? (u.name || u.email) : 'Owner'})`,
+      accountName: `${st.businessName || '24buy7.org'} (${u ? (u.name || u.email) : 'Owner'})`,
       includedCategories,
       exportedBy: manifest.exportedBy,
       version: BACKUP_VERSION,
@@ -578,7 +578,7 @@
         <strong class="font-display">Transfer to Another Account</strong>
         <button class="btn-outline" onclick="closeModal()">✕</button>
       </div>
-      <div class="text-muted">Move your entire <strong>${st.businessName || '24BuySeven'}</strong> workspace to a new email/account—just like transferring from an old iPhone to a new iPhone.</div>
+      <div class="text-muted">Move your entire <strong>${st.businessName || '24buy7.org'}</strong> workspace to a new email/account—just like transferring from an old iPhone to a new iPhone.</div>
       <div class="card" style="background:var(--bg-elevated);font-size:12px;display:flex;flex-direction:column;gap:4px;">
         <div><strong>Current Account:</strong> ${u ? (u.email || u.name) : 'Owner'}</div>
         <div><strong>Security Guarantee:</strong> Passwords, password hashes, OAuth tokens, and session credentials are <strong>never</strong> exported.</div>
@@ -670,7 +670,7 @@
         <strong class="font-display">${title}</strong>
         <button class="btn-outline" onclick="closeModal()">✕</button>
       </div>
-      <div class="text-muted">Select your 24BuySeven <strong>.zip</strong> backup/transfer package (or <strong>.json</strong> / <strong>.csv</strong> file, max 35MB). No production data is modified until you review and confirm.</div>
+      <div class="text-muted">Select your 24buy7.org <strong>.zip</strong> backup/transfer package (or <strong>.json</strong> / <strong>.csv</strong> file, max 35MB). No production data is modified until you review and confirm.</div>
       <label class="card" style="border:1.5px dashed var(--gold);background:var(--bg-elevated);text-align:center;padding:18px 12px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:8px;">
         <span style="font-weight:700;color:var(--gold);">Choose Backup / Transfer File</span>
         <input id="universalImportFileInput" type="file" accept=".zip,.json,.csv,application/zip,application/json,text/csv" style="max-width:100%;font-size:12px;" onchange="handleImportFileSelected(this, '${expectedScope}')" />

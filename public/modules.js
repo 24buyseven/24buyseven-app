@@ -1,4 +1,4 @@
-// 24BuySeven ERP — Sales, Purchases, Customers, Investors, Users, Settings & Role Portals
+// 24buy7.org ERP — Sales, Purchases, Customers, Investors, Users, Settings & Role Portals
 
 // --- 7. Sales Management (Online & Offline) ---
 window.renderSalesModule = function() {
@@ -1107,7 +1107,7 @@ window.connectSellerPayPal = function() {
       <strong class="font-display">Authorize PayPal Account</strong>
       <button class="btn-outline" onclick="closeModal()">${ico('close', 14)}</button>
     </div>
-    <div class="text-muted">Confirm you authorize <strong>24BuySeven</strong> to route marketplace orders (${env.toUpperCase()}) to:</div>
+    <div class="text-muted">Confirm you authorize <strong>24buy7.org</strong> to route marketplace orders (${env.toUpperCase()}) to:</div>
     <div class="card" style="background:var(--bg-elevated);font-size:13px;">
       <div><strong>PayPal Email:</strong> ${email}</div>
       <div><strong>Mode:</strong> ${env === 'live' ? 'Live Production' : 'Sandbox Test'}</div>
@@ -1182,7 +1182,7 @@ async function handleSettingsLogo(input) {
 }
 
 function saveSettings() {
-  erp.settings.businessName = document.getElementById('setName').value.trim() || '24BuySeven';
+  erp.settings.businessName = document.getElementById('setName').value.trim() || '24buy7.org';
   erp.settings.currency = document.getElementById('setCur').value.trim() || 'AED';
   erp.settings.adminEmail = document.getElementById('setEmail').value.trim();
   erp.settings.phone = document.getElementById('setPhone').value.trim();
@@ -1229,7 +1229,7 @@ window.renderSupplierPortal = function() {
     <div class="card">
       <div class="card-header">
         <div><h2 class="card-title">Supplier Portal — ${sup.name}</h2><div class="text-muted">${sup.contact} • ${sup.email}</div></div>
-        <span class="badge badge-amber">Receivable from 24BuySeven: ${fmt(owed)}</span>
+        <span class="badge badge-amber">Receivable from 24buy7.org: ${fmt(owed)}</span>
       </div>
       <h3 class="font-display" style="font-size:15px;">Your Supplied Products (${prods.length})</h3>
       <div class="kpi-grid-4" style="margin-bottom:16px;">

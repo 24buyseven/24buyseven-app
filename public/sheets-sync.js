@@ -1,6 +1,6 @@
-// 24BuySeven — Reference-Matched 6-Tab Workbook (Google Sheets + Styled .xlsx),
+// 24buy7.org — Reference-Matched 6-Tab Workbook (Google Sheets + Styled .xlsx),
 // Picture Sync (=IMAGE + Photo URL), Bidirectional Pull/Push, Offline Queue & .xlsx Importer.
-// Zero emojis: uses consistent 24BuySeven SVG icon system.
+// Zero emojis: uses consistent 24buy7.org SVG icon system.
 
 (function() {
   const SHEET_TABS = [
@@ -98,7 +98,7 @@
     const st = state || getErp() || {};
     const cfg = st.settings || {};
     const cur = cfg.currency || 'AED';
-    const bizName = (cfg.businessName || '24BuySeven').toUpperCase();
+    const bizName = (cfg.businessName || '24buy7.org').toUpperCase();
     const prods = st.products || [];
     const sales = st.sales || [];
     const purchases = st.purchases || [];
@@ -123,7 +123,7 @@
     // 1. Dashboard (Exact Reference Layout: Navy Banner + KPI Cards + Financial Summary vs Live Alerts + Branch Summary)
     const dashboard = [
       [`${bizName}  —  RETAIL BUSINESS & INVENTORY DASHBOARD`, '', '', '', '', ''],
-      [`Currency: ${cur}   •   ${safeEmail || '24buyseven.com'}   •   Updated: ${new Date().toLocaleString()}   •   All KPIs update automatically`, '', '', '', '', ''],
+      [`Currency: ${cur}   •   ${safeEmail || '24buy7.org'}   •   Updated: ${new Date().toLocaleString()}   •   All KPIs update automatically`, '', '', '', '', ''],
       [],
       [`TOTAL SALES REVENUE (${cur})`, `GROSS PROFIT (${cur})`, `NET PROFIT (${cur})`, `TOTAL EXPENSES (${cur})`, `TOTAL PURCHASES (${cur})`, `INVENTORY VALUE (${cur})`],
       [`=SUM(Sales!I2:I5000)`, `=SUM(Sales!K2:K5000)`, `=B5-D5`, `=SUM(Expenses!D2:D5000)`, `=SUM(Purchases!H2:H5000)`, `=SUM('Products & Inventory'!N2:N2000)`],
@@ -264,7 +264,7 @@
       [],
       ['BUSINESS SETTINGS', '', '', '', '', '', ''],
       ['Setting', 'Value', '', '', '', '', ''],
-      ['Business Name', cfg.businessName || '24BuySeven', '', '', '', '', ''],
+      ['Business Name', cfg.businessName || '24buy7.org', '', '', '', '', ''],
       ['Currency', cur, '', '', '', '', ''],
       ['Admin Email', safeEmail || '', '', '', '', '', ''],
       ['Phone', cfg.phone || '', '', '', '', '', ''],
@@ -808,7 +808,7 @@
   }
 
   async function createWorkbookInDrive(token, state, ak) {
-    const title = `24BuySeven — ${(state.settings && state.settings.businessName) || 'Business Workbook'}`;
+    const title = `24buy7.org — ${(state.settings && state.settings.businessName) || 'Business Workbook'}`;
     const created = await gsFetch('https://sheets.googleapis.com/v4/spreadsheets', token, {
       method: 'POST',
       body: JSON.stringify({
@@ -1059,7 +1059,7 @@
         <strong class="font-display">Link Existing Google Sheet</strong>
         <button class="btn-outline" onclick="closeModal()">✕</button>
       </div>
-      <div class="text-muted">Paste your existing 24BuySeven Google Sheets URL or File ID to reconnect without creating duplicates:</div>
+      <div class="text-muted">Paste your existing 24buy7.org Google Sheets URL or File ID to reconnect without creating duplicates:</div>
       <input id="linkSheetUrlInput" class="input" placeholder="https://docs.google.com/spreadsheets/d/..." />
       <button class="btn-primary w-full" onclick="confirmLinkExistingSheet()">Verify &amp; Connect Workbook</button>
     `);

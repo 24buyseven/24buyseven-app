@@ -113,17 +113,17 @@ window.createDefaultERPState = function() {
     selectedBranchId: 'ALL',
     currentUserId: null,
     settings: {
-      businessName: '24BuySeven',
+      businessName: '24buy7.org',
       tagline: 'POS, Stock & Profit Manager',
       adminEmail: '',
       phone: '',
       address: '',
-      website: '24buyseven.com',
-      social: '@24buyseven',
+      website: '24buy7.org',
+      social: '@24buy7.org',
       currency: 'AED',
       taxRate: 0,
       logo: 'assets/app_icon_512x512.png',
-      invoiceFooter: 'Thank you for shopping with 24BuySeven.'
+      invoiceFooter: 'Thank you for shopping with 24buy7.org.'
     },
     users: [
       { id: 'USR-01', name: 'Main Owner', email: window.MAIN_ADMIN_EMAIL, phone: '', role: 'admin', branchId: 'ALL', status: 'Active', verified: true }

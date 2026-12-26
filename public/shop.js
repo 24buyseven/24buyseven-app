@@ -1,6 +1,6 @@
-// 24BuySeven — Social-Commerce Marketplace, Seller Discovery, Profiles, Product Details, Following & PayPal Checkout
+// 24buy7.org — Social-Commerce Marketplace, Seller Discovery, Profiles, Product Details, Following & PayPal Checkout
 // Strictly separated from private business records (no purchasePrice, profits, exact stock counts, or internal ledgers).
-// Zero emojis: uses consistent 24BuySeven SVG icon system (window.ico).
+// Zero emojis: uses consistent 24buy7.org SVG icon system (window.ico).
 
 (function() {
   const MKT_LOCAL_KEY = '24buyseven_public_marketplace_v1';
@@ -120,10 +120,10 @@
     return {
       slug,
       accountKey: ak,
-      shopName: s.businessName || '24BuySeven Shop',
+      shopName: s.businessName || '24buy7.org Shop',
       sellerName: (u && u.name) || s.businessName || 'Seller',
       username: '@' + slug,
-      bio: s.tagline || 'Verified shop on 24BuySeven',
+      bio: s.tagline || 'Verified shop on 24buy7.org',
       category: s.shopCategory || (pubProds[0] && pubProds[0].category) || 'Retail',
       location: s.address || '',
       logo: s.logo || window.FALLBACK_IMG,
@@ -270,7 +270,7 @@
     if (advBtn) advBtn.classList.add('hidden');
     if (brSel) brSel.classList.add('hidden');
     if (mobNav) mobNav.classList.add('hidden');
-    document.getElementById('topbarStoreName').textContent = '24BuySeven Shop';
+    document.getElementById('topbarStoreName').textContent = '24buy7.org Shop';
     document.getElementById('topbarChannelLabel').textContent = 'Public Marketplace';
     renderShopView();
   };
@@ -371,14 +371,14 @@
     if (!rawWa || (s && s.whatsappProductEnabled === false)) return '';
     const prodUrl = `${location.origin}/#/shop/${p.shopSlug}`;
     const varPart = variation ? ` (Option: ${variation})` : '';
-    const msg = `Hello ${p.shopName}, I'm interested in your ${p.name}${varPart} (SKU: ${p.sku}) listed on 24BuySeven (${prodUrl}). Could you please provide more information?`;
+    const msg = `Hello ${p.shopName}, I'm interested in your ${p.name}${varPart} (SKU: ${p.sku}) listed on 24buy7.org (${prodUrl}). Could you please provide more information?`;
     return window.buildWhatsAppUrl(rawWa, msg);
   };
 
   window.openContactShopModal = function(slug) {
     const s = window.shopUI.shops.find(x => x.slug === slug);
     if (!s) return;
-    const shopMsg = `Hello ${s.shopName}, I found your shop on 24BuySeven and would like to know more about your products.`;
+    const shopMsg = `Hello ${s.shopName}, I found your shop on 24buy7.org and would like to know more about your products.`;
     const waUrl = (s.whatsappShopEnabled !== false && s.contactWhatsApp) ? window.buildWhatsAppUrl(s.contactWhatsApp, shopMsg) : '';
     window.openModalHTML(`
       <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -540,7 +540,7 @@
           st.sales.unshift({
             id: invoiceId, date: window.todayDate ? window.todayDate() : new Date().toLocaleDateString('en-CA'), time: new Date().toTimeString().slice(0, 5),
             branchId: st.branches[0]?.id || 'BR-01', channel: 'Online', customerId: buyerUid, customerName: name,
-            salesperson: '24BuySeven Shop', method, totalAmount, amountPaid: 0, discount: 0, tax: 0, status: order.paymentStatus, items
+            salesperson: '24buy7.org Shop', method, totalAmount, amountPaid: 0, discount: 0, tax: 0, status: order.paymentStatus, items
           });
           window.saveERP();
           window.syncSellerMarketplace(st);
@@ -673,7 +673,7 @@
             </div>
           ` : ''}
 
-          <div style="font-size:13px;line-height:1.5;">${p.description || 'Verified product on 24BuySeven Marketplace.'}</div>
+          <div style="font-size:13px;line-height:1.5;">${p.description || 'Verified product on 24buy7.org Marketplace.'}</div>
 
           <div class="card" style="background:var(--bg-elevated);padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:12px;">
             <div><strong>Specifications:</strong> SKU ${p.sku}${p.brand ? ' • Brand: ' + p.brand : ''} • Category: ${p.category}</div>
@@ -715,7 +715,7 @@
     // 2. INDIVIDUAL SHOP PROFILE (Instagram-inspired)
     if (ui.view === 'profile') {
       const s = ui.shops.find(x => x.slug === ui.activeSlug) || {
-        slug: ui.activeSlug, shopName: ui.activeSlug, sellerName: ui.activeSlug, username: '@' + ui.activeSlug, bio: 'Public Shop on 24BuySeven',
+        slug: ui.activeSlug, shopName: ui.activeSlug, sellerName: ui.activeSlug, username: '@' + ui.activeSlug, bio: 'Public Shop on 24buy7.org',
         category: 'Retail', location: '', logo: window.FALLBACK_IMG, followersCount: 0, publishedCount: 0, verified: false
       };
       const allShopProds = ui.products.filter(p => p.shopSlug === s.slug);
@@ -1090,7 +1090,7 @@
     const u = window.currentUser ? window.currentUser() : null;
     const isAdmin = u && u.role === 'admin';
     const supportWa = s.publicWhatsApp || '';
-    const supportMsg = `Hello ${s.businessName || '24BuySeven'} Support, I would like assistance with my account or order.`;
+    const supportMsg = `Hello ${s.businessName || '24buy7.org'} Support, I would like assistance with my account or order.`;
     const supportWaUrl = supportWa ? window.buildWhatsAppUrl(supportWa, supportMsg) : '';
     const waSellers = (window.shopUI.shops || []).filter(sh => sh.whatsappShopEnabled && sh.contactWhatsApp);
 
@@ -1109,7 +1109,7 @@
         </div>
 
         <div class="card" style="background:var(--bg-elevated);display:flex;flex-direction:column;gap:8px;">
-          <div style="font-weight:700;font-size:14px;">${s.businessName || '24BuySeven'} Support</div>
+          <div style="font-weight:700;font-size:14px;">${s.businessName || '24buy7.org'} Support</div>
           ${s.address ? `<div class="text-muted" style="font-size:12px;">Address: ${s.address}</div>` : ''}
           ${s.phone ? `<div class="text-muted" style="font-size:12px;">Phone: ${s.phone}</div>` : ''}
           ${s.adminEmail && !window.isMainOwnerEmail(s.adminEmail) ? `<div class="text-muted" style="font-size:12px;">Email: ${s.adminEmail}</div>` : ''}
@@ -1128,7 +1128,7 @@
         ${waSellers.length === 0 ? `<div class="text-muted">No sellers have published a public WhatsApp number yet.</div>` : `
           <div style="display:flex;flex-direction:column;gap:8px;">
             ${waSellers.map(sh => {
-              const url = window.buildWhatsAppUrl(sh.contactWhatsApp, `Hello ${sh.shopName}, I found your shop on 24BuySeven and would like to know more about your products.`);
+              const url = window.buildWhatsAppUrl(sh.contactWhatsApp, `Hello ${sh.shopName}, I found your shop on 24buy7.org and would like to know more about your products.`);
               return `
                 <div class="bx-item-card">
                   <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;cursor:pointer;" onclick="openShopProfile('${sh.slug}'); navigate('shop');">

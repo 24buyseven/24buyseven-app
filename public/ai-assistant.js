@@ -1,6 +1,6 @@
-// 24BuySeven — Transparent Floating AI Business Assistant (Text, Voice, Attachments, Gemini & Real Execution)
+// 24buy7.org — Transparent Floating AI Business Assistant (Text, Voice, Attachments, Gemini & Real Execution)
 // Opens as a semi-transparent overlay over the live app so users see changes happen in real time.
-// Zero emojis: uses consistent 24BuySeven SVG icon system (window.ico).
+// Zero emojis: uses consistent 24buy7.org SVG icon system (window.ico).
 
 (function() {
   const AI_KEY_STORAGE = '24buyseven_gemini_api_key';
@@ -13,7 +13,7 @@
     messages: [
       {
         role: 'assistant',
-        text: 'Hello. I am the 24BuySeven Business Assistant. Speak, type, or attach a product photo, receipt, or CSV/PDF—and watch your workspace update live behind this panel.',
+        text: 'Hello. I am the 24buy7.org Business Assistant. Speak, type, or attach a product photo, receipt, or CSV/PDF—and watch your workspace update live behind this panel.',
         time: new Date().toTimeString().slice(0, 5)
       }
     ],
@@ -420,7 +420,7 @@
   async function parseWithGemini(userText, apiKey, att = null) {
     const st = getErp();
     const prods = (st.products || []).slice(0, 20).map(p => `${p.sku}:${p.name}(sell:${p.sellingPrice})`).join(', ');
-    const sys = `You are the 24BuySeven Business Assistant. Convert the user's request (and any attached image/document) into strict JSON ONLY (no markdown):
+    const sys = `You are the 24buy7.org Business Assistant. Convert the user's request (and any attached image/document) into strict JSON ONLY (no markdown):
 {"type":"confirm|query|reply","action":"add_product|update_price|update_stock|add_expense|record_sale|latest_invoice|profit_report|low_stock|top_products|expense_summary|outstanding_payments|branch_summary|business_summary|none","params":{},"text":"..."}
 Known products: ${prods || 'none'}. Never invent unreadable OCR values.`;
 
@@ -717,7 +717,7 @@ Known products: ${prods || 'none'}. Never invent unreadable OCR values.`;
         const answer = executeQuery(parsed.action);
         addMessage('assistant', answer);
       } else {
-        addMessage('assistant', parsed.text || 'How can I help with your 24BuySeven business?');
+        addMessage('assistant', parsed.text || 'How can I help with your 24buy7.org business?');
       }
     } catch (err) {
       window.aiState.lastError = err.message || 'Please try again.';
@@ -817,7 +817,7 @@ Known products: ${prods || 'none'}. Never invent unreadable OCR values.`;
           ${s.showConfig ? `
             <div class="card" style="background:var(--bg-elevated);border-color:var(--gold);display:flex;flex-direction:column;gap:6px;padding:10px;">
               <div style="font-weight:700;font-size:12px;">Gemini Engine Configuration</div>
-              <div class="text-muted" style="font-size:11px;">Google Sign-In to 24BuySeven does not automatically authorize Gemini. Enter your Gemini API key for this session or use the built-in engine.</div>
+              <div class="text-muted" style="font-size:11px;">Google Sign-In to 24buy7.org does not automatically authorize Gemini. Enter your Gemini API key for this session or use the built-in engine.</div>
               <div style="display:flex;gap:6px;">
                 <input id="aiGeminiKeyInput" class="input" type="password" value="${getGeminiKey()}" placeholder="AIza..." />
                 <button class="btn-primary" onclick="saveGeminiApiKey()">Save</button>
@@ -835,7 +835,7 @@ Known products: ${prods || 'none'}. Never invent unreadable OCR values.`;
           <div class="ai-overlay-messages" id="aiMessagesScroll">
             ${s.messages.map(m => `
               <div class="card" style="padding:9px 11px;background:${m.role==='user'?'rgba(230,161,34,0.14)':'var(--bg-card)'};border-color:${m.role==='user'?'var(--gold)':'var(--border)'};align-self:${m.role==='user'?'flex-end':'flex-start'};max-width:92%;">
-                <div style="font-size:10.5px;color:var(--text-muted);margin-bottom:2px;">${m.role === 'user' ? 'You' : '24BuySeven AI'} • ${m.time}</div>
+                <div style="font-size:10.5px;color:var(--text-muted);margin-bottom:2px;">${m.role === 'user' ? 'You' : '24buy7.org AI'} • ${m.time}</div>
                 <div style="font-size:12.5px;line-height:1.45;white-space:pre-line;">${m.text}</div>
               </div>
             `).join('')}

@@ -1,4 +1,4 @@
-// 24BuySeven — Two-Factor Authentication (RFC 6238 TOTP via Web Crypto) & Recovery Codes
+// 24buy7.org — Two-Factor Authentication (RFC 6238 TOTP via Web Crypto) & Recovery Codes
 // Secrets & recovery code hashes are scoped to the authenticated user record and never exposed publicly.
 
 (function() {
@@ -101,8 +101,8 @@
     const u = window.currentUser ? window.currentUser() : null;
     if (!u) return;
     _pending2FASecret = randomBase32(20);
-    const label = encodeURIComponent(`24BuySeven:${u.email || u.username || u.name}`);
-    const otpUri = `otpauth://totp/${label}?secret=${_pending2FASecret}&issuer=24BuySeven`;
+    const label = encodeURIComponent(`24buy7.org:${u.email || u.username || u.name}`);
+    const otpUri = `otpauth://totp/${label}?secret=${_pending2FASecret}&issuer=24buy7.org`;
 
     window.openModalHTML(`
       <div style="display:flex;justify-content:space-between;align-items:center;">

@@ -765,7 +765,17 @@
     const file = input && input.files && input.files[0];
     if (!file) return;
     try {
-      const buf = await file.arrayBuffer();
+      let buf;
+      try {
+        buf = await file.arrayBuffer();
+      } catch (readErr) {
+        buf = await new Promise((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(fr.result);
+          fr.onerror = () => reject(readErr);
+          fr.readAsArrayBuffer(file);
+        });
+      }
       const files = await unzipEntries(buf);
       if (!files['xl/workbook.xml']) {
         window.showToast('Invalid .xlsx workbook file');
@@ -799,7 +809,12 @@
       window.showToast(`Excel Import: ${added} added, ${updated} updated`);
       if (window.renderApp) window.renderApp(false);
     } catch (err) {
-      window.showToast('Excel import failed: ' + (err.message || 'Unknown error'));
+      const msg = (err && err.message) || 'Unknown error';
+      if (/could not be read|permission|NotReadableError/i.test(msg)) {
+        window.showToast('Cannot read file — close it in Excel first or copy it to Downloads and try again.');
+      } else {
+        window.showToast('Excel import failed: ' + msg);
+      }
     } finally {
       if (input) input.value = '';
     }

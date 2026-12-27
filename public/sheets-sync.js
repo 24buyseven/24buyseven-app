@@ -936,9 +936,10 @@
     _sheetsPollTimer = setInterval(() => {
       if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
       const st = getErp();
-      if (!st || !st.settings || !st.settings.googleSheetId) return;
+      if (!st || !st.settings || (!st.settings.googleSheetId && !st.settings.sheetsWebhookUrl)) return;
+      const webhook = (st.settings.sheetsWebhookUrl || '').trim();
       const tok = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
-      if (!tok) {
+      if (!webhook && !tok) {
         window.pullFromGoogleSheets(true);
         return;
       }
@@ -954,16 +955,15 @@
     window._gsLifecycleBound = true;
     window.addEventListener('online', () => {
       const st = getErp();
-      if (st && st.settings && st.settings.googleSheetId && Number(st.settings.googleSheetPending || 0) > 0) {
-        window.pushToGoogleSheets(true);
-      } else if (st && st.settings && st.settings.googleSheetId) {
-        window.pullFromGoogleSheets(true);
+      if (st && st.settings && (st.settings.googleSheetId || st.settings.sheetsWebhookUrl)) {
+        if (Number(st.settings.googleSheetPending || 0) > 0) window.pushToGoogleSheets(true);
+        else window.pullFromGoogleSheets(true);
       }
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         const st = getErp();
-        if (st && st.settings && st.settings.googleSheetId) {
+        if (st && st.settings && (st.settings.googleSheetId || st.settings.sheetsWebhookUrl)) {
           window.pullFromGoogleSheets(true);
         }
       }
@@ -974,6 +974,14 @@
     if (_autoProvisionRunning) return;
     const st = getErp();
     if (!st || !st.settings) return;
+    if (st.settings.sheetsWebhookUrl) {
+      window.startSheetsAutoSync();
+      window.pullFromGoogleSheets(true);
+      return;
+    }
+    if (st.settings.googleSheetId) {
+      window.startSheetsAutoSync();
+    }
     const token = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
     if (!token) return;
     const ak = resolveAk();
@@ -1046,14 +1054,15 @@
 
   window.pushToGoogleSheets = async function(immediate = false) {
     const st = getErp();
-    if (!st || !st.settings || !st.settings.googleSheetId) return;
+    if (!st || !st.settings || (!st.settings.googleSheetId && !st.settings.sheetsWebhookUrl)) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       st.settings.googleSheetPending = Number(st.settings.googleSheetPending || 0) + 1;
       st.settings.googleSheetStatus = 'Pending (Offline)';
       return;
     }
+    const webhook = (st.settings.sheetsWebhookUrl || '').trim();
     const token = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
-    if (!token) {
+    if (!webhook && !token) {
       st.settings.googleSheetPending = Number(st.settings.googleSheetPending || 0) + 1;
       st.settings.googleSheetStatus = 'Authorization Required';
       return;
@@ -1063,8 +1072,27 @@
       if (_sheetsSyncing) return;
       _sheetsSyncing = true;
       try {
-        await ensureSheetTabsExist(token, st.settings.googleSheetId);
         const tables = window.buildWorkbookTables(st);
+        if (webhook) {
+          const resp = await fetch(webhook, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'push', tables })
+          });
+          if (!resp.ok) throw new Error(`Bridge HTTP ${resp.status}`);
+          const resJson = await resp.json().catch(() => ({ ok: true }));
+          if (resJson && resJson.error) throw new Error(resJson.error);
+          if (resJson.sheetId) st.settings.googleSheetId = resJson.sheetId;
+          if (resJson.sheetName) st.settings.googleSheetName = resJson.sheetName;
+          if (resJson.sheetUrl) st.settings.googleSheetUrl = resJson.sheetUrl;
+          st.settings.googleSheetStatus = 'Up to Date';
+          st.settings.googleSheetLastSync = new Date().toISOString();
+          st.settings.googleSheetPending = 0;
+          st.settings.googleSheetError = '';
+          if (window.renderApp && st.activeNav === 'settings') window.renderApp(false);
+          return;
+        }
+        await ensureSheetTabsExist(token, st.settings.googleSheetId);
         const data = Object.keys(tables).map(tab => ({
           range: `'${tab}'!A1`,
           majorDimension: 'ROWS',
@@ -1120,18 +1148,32 @@
 
   window.pullFromGoogleSheets = async function(quiet = false) {
     const st = getErp();
-    if (!st || !st.settings || !st.settings.googleSheetId) {
+    if (!st || !st.settings || (!st.settings.googleSheetId && !st.settings.sheetsWebhookUrl)) {
       if (!quiet) window.showToast('No Google Sheets workbook linked yet.');
       return;
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     if (_sheetsSyncing) return;
     _sheetsSyncing = true;
+    const webhook = (st.settings.sheetsWebhookUrl || '').trim();
     const token = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
     try {
       st.settings.googleSheetStatus = 'Synchronizing';
       let prodRows = [], saleRows = [], expRows = [], purRows = [];
-      if (token) {
+      if (webhook) {
+        const sep = webhook.includes('?') ? '&' : '?';
+        const resp = await fetch(`${webhook}${sep}action=pull`);
+        if (!resp.ok) throw new Error(`Bridge HTTP ${resp.status}`);
+        const json = await resp.json();
+        if (json && json.error) throw new Error(json.error);
+        if (json.sheetId) st.settings.googleSheetId = json.sheetId;
+        if (json.sheetName) st.settings.googleSheetName = json.sheetName;
+        if (json.sheetUrl) st.settings.googleSheetUrl = json.sheetUrl;
+        prodRows = json.prodRows || [];
+        saleRows = json.saleRows || [];
+        expRows = json.expRows || [];
+        purRows = json.purRows || [];
+      } else if (token) {
         const ranges = [
           'Products & Inventory!A2:Q1000',
           'Sales!A2:R2000',
@@ -1157,7 +1199,7 @@
 
       const { added, updated } = mergeWorkbookRowsIntoErp(st, { prodRows, saleRows, expRows, purRows });
 
-      st.settings.googleSheetStatus = token ? 'Up to Date' : 'Connected (Read-Only Link)';
+      st.settings.googleSheetStatus = (webhook || token) ? 'Up to Date' : 'Connected (Read-Only Link)';
       st.settings.googleSheetLastSync = new Date().toISOString();
       st.settings.googleSheetError = '';
       if (added || updated) {
@@ -1247,5 +1289,123 @@
     } catch (err) {
       window.showToast('Could not access workbook: ' + err.message);
     }
+  };
+
+  // --- Permanent Direct Apps Script Bridge (Zero OAuth Warning, 24/7 2-Way Sync Across All Devices) ---
+  const APPS_SCRIPT_BRIDGE_CODE = `function doGet(e) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  function readTab(name, cols) {
+    var sh = ss.getSheetByName(name);
+    if (!sh) return [];
+    var last = sh.getLastRow();
+    if (last < 2) return [];
+    return sh.getRange(2, 1, last - 1, cols).getDisplayValues();
+  }
+  var out = {
+    ok: true,
+    sheetId: ss.getId(),
+    sheetName: ss.getName(),
+    sheetUrl: ss.getUrl(),
+    prodRows: readTab('Products & Inventory', 17),
+    saleRows: readTab('Sales', 18),
+    expRows: readTab('Expenses', 10),
+    purRows: readTab('Purchases', 12)
+  };
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var payload = JSON.parse(e.postData.contents || '{}');
+  var tables = payload.tables || {};
+  Object.keys(tables).forEach(function(tab) {
+    var rows = tables[tab];
+    if (!rows || !rows.length) return;
+    var sh = ss.getSheetByName(tab) || ss.insertSheet(tab);
+    var maxCols = 1;
+    rows.forEach(function(r) { if (r && r.length > maxCols) maxCols = r.length; });
+    var norm = rows.map(function(r) {
+      var a = (r || []).slice(0, maxCols);
+      while (a.length < maxCols) a.push('');
+      return a;
+    });
+    sh.getRange(1, 1, norm.length, maxCols).setValues(norm);
+  });
+  return ContentService.createTextOutput(JSON.stringify({
+    ok: true,
+    sheetId: ss.getId(),
+    sheetName: ss.getName(),
+    sheetUrl: ss.getUrl()
+  })).setMimeType(ContentService.MimeType.JSON);
+}`;
+
+  window.copySheetsBridgeScript = async function() {
+    try {
+      await navigator.clipboard.writeText(APPS_SCRIPT_BRIDGE_CODE);
+      window.showToast('Apps Script copied! Paste it in your Sheet → Extensions → Apps Script.');
+    } catch (e) {
+      const ta = document.getElementById('sheetsBridgeCodeBox');
+      if (ta) { ta.select(); document.execCommand('copy'); }
+      window.showToast('Apps Script copied!');
+    }
+  };
+
+  window.openSheetsBridgeSetupModal = function() {
+    const st = getErp();
+    const curUrl = (st && st.settings && st.settings.sheetsWebhookUrl) || '';
+    window.openModalHTML(`
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong class="font-display">Permanent Direct Sheet Bridge (No Warning)</strong>
+        <button class="btn-outline" onclick="closeModal()">✕</button>
+      </div>
+      <div class="text-muted" style="font-size:12px;">Connect your Google Sheet permanently for 24/7 automatic 2-way sync across all devices — <strong>no "Unverified App" popup and never expires</strong>:</div>
+      <ol style="margin:0;padding-left:18px;font-size:12px;color:var(--text-secondary);display:flex;flex-direction:column;gap:4px;">
+        <li>Open your Google Sheet → click <strong>Extensions → Apps Script</strong>.</li>
+        <li>Delete any existing code, click <strong>Copy Bridge Code</strong> below, and paste it in.</li>
+        <li>Click <strong>Deploy → New deployment → Web app</strong> → Execute as: <strong>Me</strong>, Who has access: <strong>Anyone</strong> → Deploy.</li>
+        <li>Copy the <strong>Web app URL</strong> (<code>https://script.google.com/macros/s/.../exec</code>) and paste it below.</li>
+      </ol>
+      <textarea id="sheetsBridgeCodeBox" class="input" readonly style="height:86px;font-family:monospace;font-size:10px;resize:none;">${APPS_SCRIPT_BRIDGE_CODE.replace(/</g, '&lt;')}</textarea>
+      <button type="button" class="btn-outline w-full" onclick="copySheetsBridgeScript()">Copy Apps Script Bridge Code</button>
+      <div>
+        <label class="field-label">Google Apps Script Web App URL</label>
+        <input id="sheetsBridgeUrlInput" class="input" value="${curUrl}" placeholder="https://script.google.com/macros/s/.../exec" />
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn-primary" style="flex:1;" onclick="saveSheetsWebhookUrl()">Connect &amp; Sync Permanently</button>
+        ${curUrl ? `<button type="button" class="btn-outline text-red" onclick="removeSheetsWebhookUrl()">Disconnect</button>` : ''}
+      </div>
+    `);
+  };
+
+  window.saveSheetsWebhookUrl = async function() {
+    const url = (document.getElementById('sheetsBridgeUrlInput')?.value || '').trim();
+    if (!url || !/^https:\/\/script\.google\.com\/macros\/s\//.test(url)) {
+      window.showToast('Paste a valid https://script.google.com/macros/s/.../exec URL');
+      return;
+    }
+    const st = getErp();
+    st.settings.sheetsWebhookUrl = url;
+    st.settings.googleSheetStatus = 'Synchronizing';
+    st.settings.googleSheetError = '';
+    window.closeModal();
+    if (window.renderApp) window.renderApp(false);
+    await window.pullFromGoogleSheets(true);
+    await window.pushToGoogleSheets(true);
+    window.startSheetsAutoSync();
+    if (window.logAudit) window.logAudit('Connected Permanent Google Sheet Direct Bridge');
+    if (window.saveERP) window.saveERP();
+    window.showToast('Permanent 2-way Google Sheet Bridge connected!');
+    if (window.renderApp) window.renderApp(false);
+  };
+
+  window.removeSheetsWebhookUrl = function() {
+    const st = getErp();
+    st.settings.sheetsWebhookUrl = '';
+    st.settings.googleSheetStatus = st.settings.googleSheetId ? 'Connected (Link Sync)' : 'Not Connected';
+    window.closeModal();
+    if (window.saveERP) window.saveERP();
+    window.showToast('Direct Bridge disconnected');
+    if (window.renderApp) window.renderApp(false);
   };
 })();

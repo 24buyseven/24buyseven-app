@@ -268,6 +268,9 @@ window.applyRemoteState = function(remote, key) {
     if (typeof window.reconcileZeroPriceSales === 'function') {
       window.reconcileZeroPriceSales('', true);
     }
+    if (typeof window.applyOwnerSheetPhotos === 'function') {
+      if (window.applyOwnerSheetPhotos(erp, true) > 0) needsBackfillPush = true;
+    }
     if (erp.selectedBranchId && erp.selectedBranchId !== 'ALL' && !(erp.branches || []).some(b => b.id === erp.selectedBranchId)) {
       erp.selectedBranchId = 'ALL';
     }
@@ -957,9 +960,13 @@ async function activateAccountSession(accountKey, userObj) {
         window._initialCloudPulled = true;
       }
       if (window.autoEnsureGoogleSheets) {
+        if (window.applyOwnerSheetPhotos && window.applyOwnerSheetPhotos(erp, false) > 0) renderApp(false);
         window.autoEnsureGoogleSheets();
       } else {
-        setTimeout(() => { if (window.autoEnsureGoogleSheets) window.autoEnsureGoogleSheets(); }, 500);
+        setTimeout(() => {
+          if (window.applyOwnerSheetPhotos && window.applyOwnerSheetPhotos(erp, false) > 0) renderApp(false);
+          if (window.autoEnsureGoogleSheets) window.autoEnsureGoogleSheets();
+        }, 500);
       }
     } else {
       window._initialCloudPulled = true;

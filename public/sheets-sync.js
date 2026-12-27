@@ -11,8 +11,68 @@
     'Sales',
     'Expenses',
     'Purchases',
-    'Reports & Accounts'
+    'Reports & Accounts',
+    'Data Calc'
   ];
+
+  // Owner-only real product photos extracted from the master Google Sheet (1y3_7vY...)
+  const OWNER_SHEET_PHOTOS = [
+    { sku: '1', keys: ['ultra luxurious watch', 'ultra luxury watch', 'ultra luxury watches'], img: 'assets/products/prod_1.jpg' },
+    { sku: '2', keys: ['luxurious watch'], img: 'assets/products/prod_2.jpg' },
+    { sku: '3', keys: ['normal watch'], img: 'assets/products/prod_3.jpg' },
+    { sku: '4', keys: ['watch'], exact: true, img: 'assets/products/prod_4.jpg' },
+    { sku: '5', keys: ['eyewear opticals', 'eyewear'], img: 'assets/products/prod_5.jpg' },
+    { sku: '6', keys: ['sv silvaper 24k', 'vs silvaper', 'silvaper 24'], img: 'assets/products/prod_6.jpg' },
+    { sku: '7', keys: ['sv silvaper 30k', 'silvaper 30'], img: 'assets/products/prod_7.jpg' },
+    { sku: '8', keys: ['romio pilot', 'romio'], img: 'assets/products/prod_8.jpg' },
+    { sku: '9', keys: ['al fakher cloud box 50', 'cloud box 50'], img: 'assets/products/prod_9.jpg' },
+    { sku: '10', keys: ['bounce 50k', 'bounce  50k', 'bounce'], img: 'assets/products/prod_10.jpg' },
+    { sku: '11', keys: ['mazaya 50k', 'mazaya'], img: 'assets/products/prod_11.jpg' },
+    { sku: '12', keys: ['misjoy 80k', 'misjoy quest', 'misjoy'], img: 'assets/products/prod_12.jpg' },
+    { sku: '13', keys: ['al fakher big cloud 60', 'big cloud 60'], img: 'assets/products/prod_13.jpg' },
+    { sku: '14', keys: ['ring-jewelry', 'ring jewelry'], img: 'assets/products/prod_14.jpg' },
+    { sku: '15', keys: ['bracelet-jewelry', 'bracelet jewelry'], img: 'assets/products/prod_15.jpg' },
+    { sku: '16', keys: ['half set jewelry', 'half set'], img: 'assets/products/prod_16.jpg' },
+    { sku: '17', keys: ['full set jewelry', 'full set'], img: 'assets/products/prod_17.jpg' },
+    { sku: '18', keys: ['i phones', 'iphones', 'iphone'], img: 'assets/products/prod_18.jpg' },
+    { sku: '19', keys: ['androids', 'android'], img: 'assets/products/prod_19.jpg' }
+  ];
+
+  function resolveOwnerPhotoForProduct(sku, name) {
+    const cleanSku = String(sku || '').trim().replace(/^0+/, '').replace(/\.0$/, '');
+    const cleanName = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    for (const entry of OWNER_SHEET_PHOTOS) {
+      if (cleanName) {
+        if (entry.exact ? entry.keys.includes(cleanName) : entry.keys.some(k => cleanName.includes(k))) {
+          return entry.img;
+        }
+      }
+    }
+    if (cleanSku) {
+      const bySku = OWNER_SHEET_PHOTOS.find(e => e.sku === cleanSku);
+      if (bySku) return bySku.img;
+    }
+    return '';
+  }
+
+  window.applyOwnerSheetPhotos = function(state, skipSave = false) {
+    if (resolveAk() !== 'main') return 0;
+    const st = state || getErp();
+    if (!st || !Array.isArray(st.products)) return 0;
+    let changed = 0;
+    st.products.forEach(p => {
+      const curImg = String(p.image || '').trim();
+      const isDefaultIcon = !curImg || curImg.includes('app_icon_512x512') || curImg.includes('favicon');
+      if (!isDefaultIcon) return;
+      const matched = resolveOwnerPhotoForProduct(p.sku, p.name);
+      if (matched && curImg !== matched) {
+        p.image = matched;
+        changed++;
+      }
+    });
+    if (changed > 0 && !skipSave && window.saveERP) window.saveERP();
+    return changed;
+  };
 
   let _sheetsPushTimer = null;
   let _sheetsPollTimer = null;
@@ -293,13 +353,32 @@
       ['Address', cfg.address || '', '', '', '', '', '']
     ];
 
+    // 7. Data Calc (Dropdown Reference Lists — clean template for all users)
+    const prodCats = [...new Set(['Watches', 'Sunglasses & Optical', 'Vape', 'Fragrances', 'Accessories', 'Jewelry', 'Electronics', ...prods.map(p => p.category).filter(Boolean)])];
+    const expCats = ['Service', 'Office Assets', 'Rent & Utilities', 'Marketing & Ads', 'Shipping & Delivery', 'Packaging', 'Transportation', 'Employee Payments', 'Miscellaneous'];
+    const payMethods = ['Cash', 'Card', 'Bank Transfer', 'Online Payment', 'Credit'];
+    const brNamesList = branches.length ? branches.map(b => b.name) : ['Main Store'];
+    const channels = ['Offline', 'Online', 'Live Commerce', 'Wholesale'];
+    const statuses = ['Paid', 'Partial', 'Pending', 'Unpaid', 'Refunded'];
+    const maxLen = Math.max(prodCats.length, expCats.length, payMethods.length, brNamesList.length, channels.length, statuses.length);
+    const dataCalcTab = [
+      ['Product Categories', 'Expense Categories', 'Payment Methods', 'Branches / Locations', 'Sales Channels', 'Payment Statuses']
+    ];
+    for (let i = 0; i < maxLen; i++) {
+      dataCalcTab.push([
+        prodCats[i] || '', expCats[i] || '', payMethods[i] || '',
+        brNamesList[i] || '', channels[i] || '', statuses[i] || ''
+      ]);
+    }
+
     return {
       'Dashboard': dashboard,
       'Products & Inventory': productsTab,
       'Sales': salesTab,
       'Expenses': expensesTab,
       'Purchases': purchasesTab,
-      'Reports & Accounts': reportsTab
+      'Reports & Accounts': reportsTab,
+      'Data Calc': dataCalcTab
     };
   };
 
@@ -537,7 +616,7 @@
     a.href = url; a.download = fn;
     document.body.appendChild(a); a.click();
     setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1000);
-    if (window.showToast) window.showToast(`Downloaded ${fn} (6 styled tabs)`);
+    if (window.showToast) window.showToast(`Downloaded ${fn} (7 styled tabs)`);
   };
 
   // --- Shared Bidirectional Merge Helper (Google Sheets Pull & .xlsx Import) ---
@@ -695,6 +774,11 @@
       }
     });
 
+    if (typeof window.applyOwnerSheetPhotos === 'function') {
+      const picUpdated = window.applyOwnerSheetPhotos(st, true);
+      if (picUpdated > 0) updated += picUpdated;
+    }
+
     if ((added > 0 || updated > 0) && typeof window.reconcileZeroPriceSales === 'function') {
       window.reconcileZeroPriceSales('', true);
     }
@@ -702,33 +786,115 @@
     return { added, updated };
   }
 
-  // --- Offline .xlsx Importer ---
+  // --- Offline .xlsx Importer (Central-Directory ZIP Parser + Embedded Cell Images) ---
   async function unzipEntries(arrayBuf) {
     const u8 = new Uint8Array(arrayBuf);
     const dv = new DataView(arrayBuf);
     const files = {};
-    let i = 0;
-    while (i + 30 < u8.length) {
-      if (dv.getUint32(i, true) !== 0x04034b50) { i++; continue; }
-      const method = dv.getUint16(i + 8, true);
-      const compSize = dv.getUint32(i + 18, true);
-      const nameLen = dv.getUint16(i + 26, true);
-      const extraLen = dv.getUint16(i + 28, true);
-      const name = new TextDecoder().decode(u8.slice(i + 30, i + 30 + nameLen));
-      const dataStart = i + 30 + nameLen + extraLen;
+    const media = {};
+
+    // Locate End of Central Directory (EOCD 0x06054b50) to support Google Sheets streaming ZIPs (bit 3 data descriptors)
+    let eocdOffset = -1;
+    for (let pos = u8.length - 22; pos >= Math.max(0, u8.length - 65558); pos--) {
+      if (dv.getUint32(pos, true) === 0x06054b50) { eocdOffset = pos; break; }
+    }
+    if (eocdOffset < 0) return { files, media };
+
+    const totalEntries = dv.getUint16(eocdOffset + 10, true);
+    let cdPos = dv.getUint32(eocdOffset + 16, true);
+    const td = new TextDecoder();
+
+    for (let idx = 0; idx < totalEntries && cdPos + 46 <= u8.length; idx++) {
+      if (dv.getUint32(cdPos, true) !== 0x02014b50) break;
+      const method = dv.getUint16(cdPos + 10, true);
+      const compSize = dv.getUint32(cdPos + 20, true);
+      const nameLen = dv.getUint16(cdPos + 28, true);
+      const extraLen = dv.getUint16(cdPos + 30, true);
+      const commentLen = dv.getUint16(cdPos + 32, true);
+      const lhOffset = dv.getUint32(cdPos + 42, true);
+      const name = td.decode(u8.slice(cdPos + 46, cdPos + 46 + nameLen));
+      cdPos += 46 + nameLen + extraLen + commentLen;
+
+      if (lhOffset + 30 > u8.length) continue;
+      const lhNameLen = dv.getUint16(lhOffset + 26, true);
+      const lhExtraLen = dv.getUint16(lhOffset + 28, true);
+      const dataStart = lhOffset + 30 + lhNameLen + lhExtraLen;
       const slice = u8.slice(dataStart, dataStart + compSize);
+      const isMedia = name.startsWith('xl/media/');
+
       if (method === 0) {
-        files[name] = new TextDecoder().decode(slice);
+        if (isMedia) media[name] = slice;
+        else files[name] = td.decode(slice);
       } else if (method === 8 && typeof DecompressionStream !== 'undefined') {
         try {
           const ds = new DecompressionStream('deflate-raw');
-          const txt = await new Response(new Response(slice).body.pipeThrough(ds)).text();
-          files[name] = txt;
+          const resp = new Response(new Response(slice).body.pipeThrough(ds));
+          if (isMedia) media[name] = new Uint8Array(await resp.arrayBuffer());
+          else files[name] = await resp.text();
         } catch (e) {}
       }
-      i = dataStart + compSize;
     }
-    return files;
+    return { files, media };
+  }
+
+  async function compressMediaBytesToDataUrl(bytes, fileName) {
+    try {
+      const mime = /\.png$/i.test(fileName) ? 'image/png' : (/\.webp$/i.test(fileName) ? 'image/webp' : 'image/jpeg');
+      const blob = new Blob([bytes], { type: mime });
+      if (typeof window.compressImageFile === 'function') {
+        return await window.compressImageFile(blob, { maxDim: 320, targetKB: 18 });
+      }
+      return await new Promise((resolve) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(fr.result || '');
+        fr.onerror = () => resolve('');
+        fr.readAsDataURL(blob);
+      });
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function extractDrawingRowImageMap(files, sheetIdx) {
+    const relsKey = `xl/worksheets/_rels/sheet${sheetIdx}.xml.rels`;
+    const sheetRels = files[relsKey];
+    let drawingPath = `xl/drawings/drawing${sheetIdx}.xml`;
+    if (sheetRels) {
+      const m = sheetRels.match(/Target="([^"]*drawings\/drawing\d+\.xml)"/);
+      if (m) drawingPath = m[1].replace(/^\.\.\//, 'xl/');
+    }
+    const drXmlStr = files[drawingPath];
+    const drRelsPath = drawingPath.replace('xl/drawings/', 'xl/drawings/_rels/') + '.rels';
+    const drRelsStr = files[drRelsPath];
+    if (!drXmlStr || !drRelsStr) return {};
+
+    const rMap = {};
+    const relDoc = new DOMParser().parseFromString(drRelsStr, 'application/xml');
+    relDoc.querySelectorAll('Relationship').forEach(rel => {
+      const id = rel.getAttribute('Id');
+      const tgt = (rel.getAttribute('Target') || '').replace(/^\.\.\//, 'xl/');
+      if (id && tgt) rMap[id] = tgt;
+    });
+
+    const rowMap = {};
+    const drDoc = new DOMParser().parseFromString(drXmlStr, 'application/xml');
+    const anchors = Array.from(drDoc.getElementsByTagName('*')).filter(el => el.localName && el.localName.endsWith('Anchor'));
+    anchors.forEach(anchor => {
+      let rowNum = 0, rId = '';
+      const fromEl = Array.from(anchor.getElementsByTagName('*')).find(el => el.localName === 'from');
+      if (fromEl) {
+        const rowEl = Array.from(fromEl.getElementsByTagName('*')).find(el => el.localName === 'row');
+        if (rowEl && rowEl.textContent) rowNum = parseInt(rowEl.textContent, 10) + 1;
+      }
+      const blipEl = Array.from(anchor.getElementsByTagName('*')).find(el => el.localName === 'blip');
+      if (blipEl) {
+        for (const attr of Array.from(blipEl.attributes)) {
+          if (attr.localName === 'embed' || attr.name.endsWith(':embed')) rId = attr.value;
+        }
+      }
+      if (rowNum > 1 && rId && rMap[rId]) rowMap[rowNum] = rMap[rId];
+    });
+    return rowMap;
   }
 
   function parseSheetXmlRows(xmlStr, sharedStrings) {
@@ -742,7 +908,9 @@
       return idx - 1;
     };
     doc.querySelectorAll('row').forEach(rowEl => {
+      const rNum = parseInt(rowEl.getAttribute('r') || '0', 10);
       const row = [];
+      row._excelRow = rNum;
       rowEl.querySelectorAll('c').forEach(c => {
         const cIdx = colToIdx(c.getAttribute('r'));
         const t = c.getAttribute('t');
@@ -776,7 +944,7 @@
           fr.readAsArrayBuffer(file);
         });
       }
-      const files = await unzipEntries(buf);
+      const { files, media } = await unzipEntries(buf);
       if (!files['xl/workbook.xml']) {
         window.showToast('Invalid .xlsx workbook file');
         return;
@@ -790,23 +958,47 @@
       }
       const wbDoc = new DOMParser().parseFromString(files['xl/workbook.xml'], 'application/xml');
       const sheetsByName = {};
+      const sheetIdxByName = {};
       Array.from(wbDoc.querySelectorAll('sheet')).forEach((s, idx) => {
         const name = s.getAttribute('name') || '';
         const xml = files[`xl/worksheets/sheet${idx + 1}.xml`];
-        if (xml) sheetsByName[name] = parseSheetXmlRows(xml, sst);
+        if (xml) {
+          sheetsByName[name] = parseSheetXmlRows(xml, sst);
+          sheetIdxByName[name] = idx + 1;
+        }
       });
+
+      // Extract embedded Excel cell images for Products & Inventory
+      const prodRows = (sheetsByName['Products & Inventory'] || []).slice(1);
+      const prodSheetIdx = sheetIdxByName['Products & Inventory'];
+      let embeddedPhotos = 0;
+      if (prodSheetIdx && Object.keys(media).length > 0) {
+        const rowImgMap = extractDrawingRowImageMap(files, prodSheetIdx);
+        for (const r of prodRows) {
+          const rNum = r._excelRow;
+          const mediaPath = rNum ? rowImgMap[rNum] : '';
+          if (mediaPath && media[mediaPath] && !String(r[3] || '').trim()) {
+            const dataUrl = await compressMediaBytesToDataUrl(media[mediaPath], mediaPath);
+            if (dataUrl) {
+              r[3] = dataUrl;
+              embeddedPhotos++;
+            }
+          }
+        }
+      }
+
       const st = getErp();
       const { added, updated } = mergeWorkbookRowsIntoErp(st, {
-        prodRows: (sheetsByName['Products & Inventory'] || []).slice(1),
+        prodRows,
         saleRows: (sheetsByName['Sales'] || []).slice(1),
         expRows: (sheetsByName['Expenses'] || []).slice(1),
         purRows: (sheetsByName['Purchases'] || []).slice(1)
       });
       if (added || updated) {
-        if (window.logAudit) window.logAudit(`Imported Excel (.xlsx): ${added} added, ${updated} updated`);
+        if (window.logAudit) window.logAudit(`Imported Excel (.xlsx): ${added} added, ${updated} updated${embeddedPhotos ? ` (${embeddedPhotos} pictures)` : ''}`);
         if (window.saveERP) window.saveERP();
       }
-      window.showToast(`Excel Import: ${added} added, ${updated} updated`);
+      window.showToast(`Excel Import: ${added} added, ${updated} updated${embeddedPhotos ? ` • ${embeddedPhotos} photos` : ''}`);
       if (window.renderApp) window.renderApp(false);
     } catch (err) {
       const msg = (err && err.message) || 'Unknown error';
@@ -843,7 +1035,8 @@
   }
 
   async function findExistingWorkbook(token, ak, savedId) {
-    const tryIds = [savedId, DEFAULT_MASTER_SHEET_ID].filter(Boolean);
+    // Only main owner account auto-links to DEFAULT_MASTER_SHEET_ID; all other users get their own clean empty template
+    const tryIds = ak === 'main' ? [savedId, DEFAULT_MASTER_SHEET_ID].filter(Boolean) : [savedId].filter(Boolean);
     for (const id of tryIds) {
       try {
         const f = await gsFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,trashed,webViewLink`, token);
@@ -1223,13 +1416,14 @@
   };
 
   window.linkExistingGoogleSheetPrompt = function() {
+    const prefill = resolveAk() === 'main' ? `https://docs.google.com/spreadsheets/d/${DEFAULT_MASTER_SHEET_ID}/edit` : '';
     window.openModalHTML(`
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <strong class="font-display">Link Existing Google Sheet</strong>
         <button class="btn-outline" onclick="closeModal()">✕</button>
       </div>
       <div class="text-muted">Paste your existing 24buy7.org Google Sheets URL or File ID to reconnect without creating duplicates:</div>
-      <input id="linkSheetUrlInput" class="input" value="https://docs.google.com/spreadsheets/d/${DEFAULT_MASTER_SHEET_ID}/edit" placeholder="https://docs.google.com/spreadsheets/d/..." />
+      <input id="linkSheetUrlInput" class="input" value="${prefill}" placeholder="https://docs.google.com/spreadsheets/d/..." />
       <button class="btn-primary w-full" onclick="confirmLinkExistingSheet()">Verify &amp; Connect Workbook</button>
     `);
   };

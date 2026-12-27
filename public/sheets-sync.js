@@ -1076,6 +1076,30 @@
     _sheetsPushTimer = setTimeout(runPush, 1200);
   };
 
+  async function fetchPublicSheetRows(sheetId, tabName) {
+    const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(tabName)}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('Sheet is private or unreachable');
+    const txt = await res.text();
+    const m = txt.match(/google\.visualization\.Query\.setResponse\(([\s\S]+)\);?\s*$/);
+    if (!m) throw new Error('Sheet requires Google sign-in (not shared with link)');
+    const json = JSON.parse(m[1]);
+    if (json.status === 'error') throw new Error((json.errors && json.errors[0] && json.errors[0].detailed_message) || 'Sheet read error');
+    const rows = (json.table && json.table.rows) || [];
+    return rows.map(r => (r.c || []).map(cell => {
+      if (!cell || cell.v === null || cell.v === undefined) return '';
+      if (typeof cell.v === 'string' && cell.v.startsWith('Date(')) {
+        const dm = cell.v.match(/Date\((\d+),(\d+),(\d+)(?:,(\d+),(\d+),(\d+))?\)/);
+        if (dm) {
+          const dt = new Date(Number(dm[1]), Number(dm[2]), Number(dm[3]), Number(dm[4] || 0), Number(dm[5] || 0), Number(dm[6] || 0));
+          return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}${dm[4] ? ` ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}` : ''}`;
+        }
+        return cell.f || '';
+      }
+      return cell.v;
+    }));
+  }
+
   window.pullFromGoogleSheets = async function(quiet = false) {
     const st = getErp();
     if (!st || !st.settings || !st.settings.googleSheetId) {
@@ -1083,31 +1107,39 @@
       return;
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-    const token = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
-    if (!token) {
-      if (!quiet) window.showToast('Please click Reconnect Google Sheets to authorize.');
-      return;
-    }
     if (_sheetsSyncing) return;
     _sheetsSyncing = true;
+    const token = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
     try {
       st.settings.googleSheetStatus = 'Synchronizing';
-      const ranges = [
-        'Products & Inventory!A2:Q1000',
-        'Sales!A2:R2000',
-        'Expenses!A2:J1000',
-        'Purchases!A2:L1000'
-      ].map(r => `ranges=${encodeURIComponent(r)}`).join('&');
-      const res = await gsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(st.settings.googleSheetId)}/values:batchGet?${ranges}`, token);
-      const vr = res.valueRanges || [];
-      const { added, updated } = mergeWorkbookRowsIntoErp(st, {
-        prodRows: (vr[0] && vr[0].values) || [],
-        saleRows: (vr[1] && vr[1].values) || [],
-        expRows: (vr[2] && vr[2].values) || [],
-        purRows: (vr[3] && vr[3].values) || []
-      });
+      let prodRows = [], saleRows = [], expRows = [], purRows = [];
+      if (token) {
+        const ranges = [
+          'Products & Inventory!A2:Q1000',
+          'Sales!A2:R2000',
+          'Expenses!A2:J1000',
+          'Purchases!A2:L1000'
+        ].map(r => `ranges=${encodeURIComponent(r)}`).join('&');
+        const res = await gsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(st.settings.googleSheetId)}/values:batchGet?${ranges}`, token);
+        const vr = res.valueRanges || [];
+        prodRows = (vr[0] && vr[0].values) || [];
+        saleRows = (vr[1] && vr[1].values) || [];
+        expRows = (vr[2] && vr[2].values) || [];
+        purRows = (vr[3] && vr[3].values) || [];
+      } else {
+        // Zero-auth fallback for "Anyone with the link" Google Sheets
+        const [pR, sR, eR, uR] = await Promise.all([
+          fetchPublicSheetRows(st.settings.googleSheetId, 'Products & Inventory').catch(() => []),
+          fetchPublicSheetRows(st.settings.googleSheetId, 'Sales').catch(() => []),
+          fetchPublicSheetRows(st.settings.googleSheetId, 'Expenses').catch(() => []),
+          fetchPublicSheetRows(st.settings.googleSheetId, 'Purchases').catch(() => [])
+        ]);
+        prodRows = pR; saleRows = sR; expRows = eR; purRows = uR;
+      }
 
-      st.settings.googleSheetStatus = 'Up to Date';
+      const { added, updated } = mergeWorkbookRowsIntoErp(st, { prodRows, saleRows, expRows, purRows });
+
+      st.settings.googleSheetStatus = token ? 'Up to Date' : 'Connected (Read-Only Link)';
       st.settings.googleSheetLastSync = new Date().toISOString();
       st.settings.googleSheetError = '';
       if (added || updated) {
@@ -1150,6 +1182,31 @@
     let token = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
     const st = getErp();
     try {
+      // 1. Try public link read first (works with ZERO OAuth popup when sheet is shared with link!)
+      let linkedPublicly = false;
+      if (!token) {
+        try {
+          await fetchPublicSheetRows(id, 'Products & Inventory');
+          linkedPublicly = true;
+        } catch (e) {}
+      }
+
+      if (linkedPublicly) {
+        st.settings.googleSheetId = id;
+        st.settings.googleSheetName = st.settings.googleSheetName || '24BuySeven Master Workbook';
+        st.settings.googleSheetUrl = `https://docs.google.com/spreadsheets/d/${id}/edit`;
+        st.settings.googleSheetStatus = 'Connected (Link Sync)';
+        st.settings.googleSheetError = '';
+        window.closeModal();
+        await window.pullFromGoogleSheets(false);
+        window.startSheetsAutoSync();
+        if (window.saveERP) window.saveERP();
+        window.showToast('Linked & synced via Google Sheet link!');
+        if (window.renderApp) window.renderApp(false);
+        return;
+      }
+
+      // 2. Otherwise use Google OAuth for private sheets / full 2-way write access
       if (!token) {
         if (!window.authorizeGoogleSheets) { window.showToast('Google authorization requires live Firebase Hosting.'); return; }
         const authRes = await window.authorizeGoogleSheets();

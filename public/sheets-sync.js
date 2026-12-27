@@ -923,7 +923,10 @@
       const st = getErp();
       if (!st || !st.settings || !st.settings.googleSheetId) return;
       const tok = window.getGoogleSheetsAccessToken ? window.getGoogleSheetsAccessToken() : '';
-      if (!tok) return;
+      if (!tok) {
+        window.pullFromGoogleSheets(true);
+        return;
+      }
       if (Number(st.settings.googleSheetPending || 0) > 0) {
         window.pushToGoogleSheets(true);
       } else {

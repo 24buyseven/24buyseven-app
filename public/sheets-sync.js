@@ -256,13 +256,13 @@
       })
     ];
 
-    // 3. Sales (A:SKU, B:Picture, C:DateTime, D:Name, E:Desc, F:Qty, G:UnitPrice, H:Total, I:Channel, J:Method, K:Status, L:Branch, M:By, N:Customer, O:COGS, P:Profit, Q:'', R:Invoice#)
+    // 3. Sales (A:SKU, B:Picture, C:DateTime, D:Name, E:Desc, F:Qty, G:UnitPrice, H:Total, I:Channel, J:Method, K:Status, L:Branch, M:By, N:Customer, O:COGS, P:Profit, Q:Invoice#)
     const salesTab = [
       [
         'SKU', 'Product Picture', 'Sales Date & Time', 'Product Name', 'Descriptions',
         'Qty Sold', `Final Unit Price (${cur})`, `Total Sales Amount (${cur})`, 'Sales Channel',
         'Payment Method', 'Payment Status', 'Branch', 'Recorded By', 'Customer Name',
-        `COGS (${cur})`, `Gross Profit (${cur})`, '', 'Sales Invoice #'
+        `COGS (${cur})`, `Gross Profit (${cur})`, 'Sales Invoice #'
       ]
     ];
     sales.forEach((s, sIdx) => {
@@ -270,7 +270,7 @@
       const items = Array.isArray(s.items) && s.items.length ? s.items : [{ sku: '-', name: 'Sale', qty: 1, unitCost: 0, unitPrice: s.totalAmount }];
       items.forEach((it, idx) => {
         const r = salesTab.length + 1;
-        const prod = prods.find(p => p.sku === it.sku);
+        const prod = prods.find(p => String(p.sku) === String(it.sku));
         const qty = Number(it.qty || 1);
         const unitSell = Number(it.unitPrice || 0) > 0 ? Number(it.unitPrice) : Number((prod && prod.sellingPrice) || 0);
         const unitCost = Number(it.unitCost || 0) > 0 ? Number(it.unitCost) : Number((prod && prod.purchasePrice) || 0);
@@ -282,7 +282,7 @@
           it.name || (prod ? prod.name : ''), (prod && prod.description) || '',
           qty, unitSell, totalAmt, s.channel || 'Offline', s.method || 'Cash', s.status || 'Paid',
           br ? br.name : (s.branchId || 'Main Store'), s.salesperson || '', s.customerName || 'Walk-in Customer',
-          cogs, totalAmt - cogs, '', s.id || `INV-${1000 + sIdx}`
+          cogs, totalAmt - cogs, s.id || `INV-${1000 + sIdx}`
         ]);
       });
     });
@@ -629,12 +629,33 @@
     return match ? match.id : defaultBr;
   }
 
-  function mergeWorkbookRowsIntoErp(st, { prodRows = [], expRows = [], saleRows = [], purRows = [] }) {
+  function normSkuVal(v) {
+    return String(v === null || v === undefined ? '' : v).trim().replace(/\.0$/, '');
+  }
+
+  function mergeWorkbookRowsIntoErp(st, { prodRows = [], expRows = [], saleRows = [], purRows = [], exactMode = false }) {
     let added = 0, updated = 0;
+
+    // Preserve any custom uploaded product images before exactMode rebuild
+    const prevImgBySku = new Map();
+    const prevImgByName = new Map();
+    (st.products || []).forEach(p => {
+      if (p && p.image && !String(p.image).includes('app_icon_512x512')) {
+        prevImgBySku.set(normSkuVal(p.sku), p.image);
+        if (p.name) prevImgByName.set(String(p.name).trim().toLowerCase(), p.image);
+      }
+    });
+
+    if (exactMode) {
+      if (prodRows.length) st.products = [];
+      if (saleRows.length) st.sales = [];
+      if (expRows.length) st.expenses = [];
+      if (purRows.length) st.purchases = [];
+    }
 
     // 1. Products & Inventory (A:SKU, B:Name, C:Picture, D:Photo URL, E:Cat, F:Brand, G:Desc, H:Supp, I:Buy, J:Sell, K:Open, L:Curr, M:Min, Q:Branch)
     prodRows.forEach(r => {
-      const sku = String(r[0] || '').trim();
+      const sku = normSkuVal(r[0]);
       const name = String(r[1] || '').trim();
       if (!sku || !name || sku === 'SKU') return;
       const photoUrl = String(r[3] || '').trim();
@@ -647,15 +668,20 @@
       const qty = r[11] !== undefined && r[11] !== '' && !String(r[11]).startsWith('=') ? Number(r[11]) : Number(r[10] || 0);
       const minAlert = Number(r[12] || 5);
       const targetBr = resolveBranchId(st, r[16]);
-      const existing = (st.products || []).find(p => String(p.sku) === sku);
+      const nameLow = name.toLowerCase();
+      const existing = (st.products || []).find(p =>
+        normSkuVal(p.sku) === sku ||
+        (p.name && String(p.name).trim().toLowerCase() === nameLow)
+      );
       if (!existing) {
+        const preservedImg = photoUrl || prevImgBySku.get(sku) || prevImgByName.get(nameLow) || '';
         st.products.push({
           sku, name, category: cat, brand: brand || '247 Studio', description: desc,
-          image: photoUrl || '', supplierName: supp,
+          image: preservedImg, supplierName: supp,
           purchasePrice: cost, sellingPrice: sell, wholesalePrice: sell,
           openingStock: Number(r[10] || qty),
           lowStockAlert: minAlert, status: 'Active',
-          branchStock: { [targetBr]: qty }, totalPurchased: qty, totalSold: 0,
+          branchStock: { [targetBr]: qty }, totalPurchased: Number(r[10] || qty), totalSold: 0,
           createdAt: window.nowStr ? window.nowStr() : new Date().toISOString()
         });
         added++;
@@ -682,25 +708,42 @@
       }
     });
 
-    // 2. Sales (A:SKU, C:DateTime, D:Name, F:Qty, G:UnitPrice, H:Total, I:Channel, J:Method, K:Status, L:Branch, M:By, N:Customer, O:COGS, R:Invoice#)
+    // 2. Sales (A:SKU, C:DateTime, D:Name, F:Qty, G:UnitPrice, H:Total, I:Channel, J:Method, K:Status, L:Branch, M:By, N:Customer, O:COGS, P:Profit, Q:Invoice#)
+    const seenInv = new Set();
+    const realSaleKeys = new Set();
     saleRows.forEach((r, idx) => {
-      const sku = String(r[0] || '').trim();
+      const rawSku = normSkuVal(r[0]);
       const prodName = String(r[3] || '').trim();
       const qty = Number(r[5] || 0);
       const unitSell = Number(r[6] || 0);
       const total = Number(r[7] || 0);
-      if (!sku || sku === 'SKU' || qty <= 0) return;
-      const invNo = String(r[17] || '').trim() || `INV-SH-${idx + 2001}`;
+      if ((!rawSku && !prodName) || rawSku === 'SKU' || qty <= 0) return;
+
+      const prod = (st.products || []).find(p =>
+        (rawSku && normSkuVal(p.sku) === rawSku) ||
+        (prodName && p.name && String(p.name).trim().toLowerCase() === prodName.toLowerCase())
+      );
+      const sku = rawSku || (prod ? normSkuVal(prod.sku) : 'ITEM');
+
+      // Read Invoice # from Column Q (index 16) with fallback to legacy Column R (index 17)
+      const rawInv = String(r[16] || r[17] || '').trim();
+      let invNo = rawInv || `INV-ROW-${idx + 2}`;
+      if (seenInv.has(invNo)) invNo = `${invNo}-R${idx + 2}`;
+      seenInv.add(invNo);
+
       const brId = resolveBranchId(st, r[11]);
       const dateStr = parseSheetDate(r[2]) || (window.todayDate ? window.todayDate() : new Date().toISOString().slice(0, 10));
+      const dayOnly = dateStr.slice(0, 10);
       const status = String(r[10] || 'Paid').trim();
+      const unitCost = Number(r[14] || 0) > 0 ? Number(r[14]) / qty : (prod ? Number(prod.purchasePrice || 0) : 0);
+
+      if (rawInv) realSaleKeys.add(`${dayOnly}|${qty}|${total}`);
+
       const existing = (st.sales || []).find(s => s.id === invNo);
       if (!existing) {
-        const prod = (st.products || []).find(p => String(p.sku) === sku);
-        const unitCost = Number(r[14] || 0) > 0 ? Number(r[14]) / qty : (prod ? Number(prod.purchasePrice || 0) : 0);
-        st.sales.unshift({
+        st.sales.push({
           id: invNo,
-          date: dateStr.slice(0, 10),
+          date: dayOnly,
           time: dateStr.slice(11, 16) || '',
           customerName: r[13] || 'Walk-in Customer',
           items: [{ sku, name: prodName || (prod ? prod.name : sku), qty, unitCost, unitPrice: unitSell || (total / qty) }],
@@ -714,13 +757,30 @@
           salesperson: r[12] || 'Google Sheets'
         });
         added++;
-      } else if (Number(existing.totalAmount) !== total || existing.status !== status) {
-        existing.totalAmount = total;
-        existing.status = status;
-        if (status.toLowerCase() === 'paid') existing.amountPaid = total;
-        updated++;
+      } else {
+        let sChg = false;
+        if (Number(existing.totalAmount) !== total) { existing.totalAmount = total; sChg = true; }
+        if (existing.status !== status) { existing.status = status; sChg = true; }
+        if (status.toLowerCase() === 'paid' && Number(existing.amountPaid) !== total) { existing.amountPaid = total; sChg = true; }
+        if (existing.items && existing.items[0] && Math.abs(Number(existing.items[0].unitCost || 0) - unitCost) > 0.001) {
+          existing.items[0].unitCost = unitCost;
+          sChg = true;
+        }
+        if (sChg) updated++;
       }
     });
+
+    // Clean up any legacy INV-SH-* duplicate rows created before column Q fix
+    if (!exactMode && realSaleKeys.size > 0 && Array.isArray(st.sales)) {
+      const beforeLen = st.sales.length;
+      st.sales = st.sales.filter(s => {
+        if (!s || !String(s.id || '').startsWith('INV-SH-')) return true;
+        const q = (s.items || []).reduce((sum, i) => sum + Number(i.qty || 1), 0);
+        const key = `${String(s.date || '').slice(0, 10)}|${q}|${Number(s.totalAmount || 0)}`;
+        return !realSaleKeys.has(key);
+      });
+      if (st.sales.length < beforeLen) updated += (beforeLen - st.sales.length);
+    }
 
     // 3. Expenses (A:Date, B:Category, C:Description, D:Amount, E:Method, F:Branch, H:URL, I:By, J:ID)
     expRows.forEach(r => {
@@ -732,7 +792,7 @@
       if (!desc || amt <= 0 || String(r[0] || '') === 'Date') return;
       const existing = (st.expenses || []).find(e => e.id === id);
       if (!existing) {
-        st.expenses.unshift({
+        st.expenses.push({
           id, date: dt,
           category: r[1] || 'Operations', description: desc,
           amount: amt, method: r[4] || 'Cash', branchId: resolveBranchId(st, r[5]),
@@ -749,13 +809,13 @@
     // 4. Purchases (A:Date, B:Invoice#, C:Supplier, D:SKU, E:Product, F:Qty, G:UnitCost, H:Total, I:Status, J:Method, K:Branch, L:Notes)
     purRows.forEach(r => {
       const id = String(r[1] || '').trim();
-      const sku = String(r[3] || '').trim();
+      const sku = normSkuVal(r[3]);
       const qty = Number(r[5] || 0);
       if (!id || !sku || qty <= 0 || id === 'Purchase Invoice #') return;
       if (!(st.purchases || []).some(p => p.id === id)) {
         const unitCost = Number(r[6] || 0);
         const totalCost = Number(r[7] || qty * unitCost);
-        st.purchases.unshift({
+        st.purchases.push({
           id,
           date: parseSheetDate(r[0]) || (window.todayDate ? window.todayDate() : new Date().toISOString().slice(0, 10)),
           supplierName: r[2] || 'Supplier',
@@ -1339,7 +1399,7 @@
     }));
   }
 
-  window.pullFromGoogleSheets = async function(quiet = false) {
+  window.pullFromGoogleSheets = async function(quiet = false, exactMode = false) {
     const st = getErp();
     if (!st || !st.settings || (!st.settings.googleSheetId && !st.settings.sheetsWebhookUrl)) {
       if (!quiet) window.showToast('No Google Sheets workbook linked yet.');
@@ -1390,17 +1450,17 @@
         prodRows = pR; saleRows = sR; expRows = eR; purRows = uR;
       }
 
-      const { added, updated } = mergeWorkbookRowsIntoErp(st, { prodRows, saleRows, expRows, purRows });
+      const { added, updated } = mergeWorkbookRowsIntoErp(st, { prodRows, saleRows, expRows, purRows, exactMode });
 
       st.settings.googleSheetStatus = (webhook || token) ? 'Up to Date' : 'Connected (Read-Only Link)';
       st.settings.googleSheetLastSync = new Date().toISOString();
       st.settings.googleSheetError = '';
-      if (added || updated) {
-        if (window.logAudit) window.logAudit(`Pulled from Google Sheets: ${added} added, ${updated} updated`);
+      if (exactMode || added || updated) {
+        if (window.logAudit) window.logAudit(`${exactMode ? 'Exact sync' : 'Pulled'} from Google Sheets: ${added} added, ${updated} updated`);
         if (window.saveERP) window.saveERP();
       }
-      if (!quiet || added || updated) {
-        window.showToast(`Sheets Sync: ${added} added, ${updated} updated`);
+      if (!quiet || exactMode || added || updated) {
+        window.showToast(exactMode ? `Exact Sheet Sync Complete (${st.products.length} items, ${st.sales.length} sales)` : `Sheets Sync: ${added} added, ${updated} updated`);
         if (window.renderApp) window.renderApp(false);
       } else if (window.renderApp && st.activeNav === 'settings') {
         window.renderApp(false);
@@ -1413,6 +1473,11 @@
     } finally {
       _sheetsSyncing = false;
     }
+  };
+
+  window.exactSyncFromGoogleSheet = async function() {
+    if (!confirm('Replace local app products, sales, expenses & purchases with the exact live rows from your connected Google Sheet? (Custom photos are preserved and duplicates are removed.)')) return;
+    await window.pullFromGoogleSheets(false, true);
   };
 
   window.linkExistingGoogleSheetPrompt = function() {

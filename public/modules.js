@@ -1070,6 +1070,7 @@ window.renderSettingsModule = function() {
                 <button class="btn-outline" onclick="pullFromGoogleSheets()">Pull from Sheets</button>
                 <a class="btn-outline" style="text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;" href="${s.googleSheetUrl || '#'}" target="_blank" rel="noopener">Open Sheet</a>
               </div>
+              <button class="btn-outline w-full" style="border-color:var(--gold);color:var(--gold);" onclick="exactSyncFromGoogleSheet()">Exact Match from Google Sheet (Fix Duplicates)</button>
             ` : ''}
             <button class="btn-ghost w-full" style="color:var(--gold);font-size:12px;" onclick="linkExistingGoogleSheetPrompt()">Link Existing Workbook by URL / File ID →</button>
           </div>

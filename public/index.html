@@ -1,6 +1,15 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
+  <script>
+    (function(){
+      var h = location.hostname;
+      if ((h === 'buy-seven.web.app' || h === 'buy-seven.firebaseapp.com') && location.pathname.indexOf('/__/') !== 0) {
+        location.replace('https://24buy7.org' + location.pathname + location.search + location.hash);
+      }
+    })();
+  </script>
+  <link rel="canonical" href="https://24buy7.org/" />
   <base href="/" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />

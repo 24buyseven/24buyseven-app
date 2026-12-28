@@ -187,12 +187,16 @@ function backfillLegacyLocalData(accountKey) {
   return migrated;
 }
 
-function saveERP() {
+function saveERP(opts = {}) {
   if (!window._activeAccountKey) return;
+  if (opts && opts.forceReplace) {
+    erp.syncEpoch = Date.now();
+  }
   try { localStorage.setItem(storageKeyForAccount(window._activeAccountKey), JSON.stringify(erp)); } catch (e) {}
   if (_isApplyingRemote) return;
   const u = currentUser();
   const meta = u ? { updatedBy: u.email || u.name, updatedByRole: u.role } : { updatedBy: 'system', updatedByRole: 'admin' };
+  if (opts && opts.forceReplace) meta.forceReplace = true;
   const canPush = u && ['admin', 'branch_manager', 'inventory_manager', 'cashier'].includes(u.role);
   if (canPush) {
     if (!window._initialCloudPulled) {
@@ -206,7 +210,7 @@ function saveERP() {
   if (window.syncSellerMarketplace && u && ['admin', 'branch_manager', 'inventory_manager'].includes(u.role)) {
     window.syncSellerMarketplace(erp);
   }
-  if (window.pushToGoogleSheets && u && ['admin', 'branch_manager', 'inventory_manager'].includes(u.role)) {
+  if (window.pushToGoogleSheets && !(opts && opts.skipSheetPush) && u && ['admin', 'branch_manager', 'inventory_manager'].includes(u.role)) {
     window.pushToGoogleSheets(false);
   }
 }
@@ -219,8 +223,12 @@ window.applyRemoteState = function(remote, key) {
   try {
     const isInitialMerge = !window._initialCloudPulled;
     const hasPendingLocal = Boolean(window._pendingPushState);
+    const remoteEpoch = Number(remote.syncEpoch || 0);
+    const localEpoch = Number(erp.syncEpoch || 0);
+    const cloudReplaced = remoteEpoch > localEpoch;
     window._initialCloudPulled = true;
     if (remote.version) erp.version = Number(remote.version);
+    if (remoteEpoch > 0) erp.syncEpoch = remoteEpoch;
 
     const idKeys = [
       ['products', 'sku'],
@@ -241,7 +249,7 @@ window.applyRemoteState = function(remote, key) {
 
     idKeys.forEach(([k, idField]) => {
       if (Array.isArray(remote[k])) {
-        if ((isInitialMerge || hasPendingLocal) && Array.isArray(erp[k]) && erp[k].length > 0) {
+        if (!cloudReplaced && (isInitialMerge || hasPendingLocal) && Array.isArray(erp[k]) && erp[k].length > 0) {
           const merged = mergeUniqueByKey(remote[k], erp[k], idField);
           if (merged.length > remote[k].length) needsBackfillPush = true;
           erp[k] = merged;
@@ -1715,8 +1723,11 @@ function renderReport() {
     if (f.balance > 0) { unpaidTotal += f.balance; unpaidCount++; }
   });
   const totalExp = expenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
-  const netProfit = totalSales - totalCogs - totalExp;
+  const grossProfit = totalSales - totalCogs;
+  const netProfit = grossProfit - totalExp;
   const margin = totalSales > 0 ? Math.round((netProfit / totalSales) * 100) : 0;
+  const hasSheet = Boolean(erp.settings && (erp.settings.googleSheetId || erp.settings.sheetsWebhookUrl));
+  const canSheetSync = hasSheet && currentUser() && ['admin', 'branch_manager', 'inventory_manager'].includes(currentUser().role);
 
   // Daily trends
   const dayMap = {};
@@ -1748,7 +1759,8 @@ function renderReport() {
         <div class="kpi-label">Reporting Period</div>
         <div class="font-display" style="font-size:16px;font-weight:700;">${range.label}</div>
       </div>
-      <div style="display:flex;gap:6px;">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${canSheetSync ? `<button class="btn-outline" style="border-color:var(--gold);color:var(--gold);" onclick="exactSyncFromGoogleSheet()" title="Exact match totals with connected Google Sheet">⟳ Sync Sheet</button>` : ''}
         <button class="btn-outline" style="display:inline-flex;align-items:center;gap:6px;" onclick="uiState.reportCalOpen=!uiState.reportCalOpen; renderApp(false)">${ico('calendar', 14)} ${uiState.reportCalOpen ? 'Hide Calendar' : 'Calendar'}</button>
         <button class="btn-outline" onclick="openExportModal()">↗ Export</button>
       </div>
@@ -1766,12 +1778,12 @@ function renderReport() {
       <div class="card">
         <div class="kpi-label">Sales</div>
         <div class="kpi-value tabular">${fmt(totalSales)}</div>
-        <div class="kpi-sub">${sales.length} orders</div>
+        <div class="kpi-sub">${sales.length} orders • COGS ${canProfit ? fmt(totalCogs) : 'Hidden'}</div>
       </div>
       <div class="card">
         <div class="kpi-label">Net Profit</div>
         <div class="kpi-value tabular text-green">${canProfit ? fmt(netProfit) : 'Hidden'}</div>
-        <div class="kpi-sub text-green">${canProfit ? margin + '% margin' : 'Staff restricted'}</div>
+        <div class="kpi-sub text-green">${canProfit ? `Gross ${fmt(grossProfit)} • ${margin}% margin` : 'Staff restricted'}</div>
       </div>
       <div class="card">
         <div class="kpi-label">Expenses</div>
@@ -2643,7 +2655,8 @@ function deleteSale(id) {
   erp.sales.splice(idx, 1);
   logAudit(`Deleted sale record ${s.id} (${fmt(s.totalAmount)})`);
   showToast(`Deleted sale ${s.id}`);
-  renderApp(true);
+  saveERP({ forceReplace: true });
+  renderApp(false);
 }
 
 function confirmDeleteExpense(id) {
@@ -2689,7 +2702,8 @@ function deleteExpense(id) {
   if (uiState.editExpenseId === id) uiState.editExpenseId = '';
   logAudit(`Deleted expense ${e.id} (${fmt(amt)})`);
   showToast(`Deleted expense ${e.category}`);
-  renderApp(true);
+  saveERP({ forceReplace: true });
+  renderApp(false);
 }
 
 function confirmClearHistory(mode = 'all') {
@@ -2731,7 +2745,8 @@ function clearHistory(mode = 'all') {
   }
   logAudit(`Cleared history (${mode}): ${clearedSales} sales, ${clearedExp} expenses`);
   showToast(`Cleared ${clearedSales} sales, ${clearedExp} expenses`);
-  renderApp(true);
+  saveERP({ forceReplace: true });
+  renderApp(false);
 }
 
 function submitQuickSale() {
@@ -3221,7 +3236,8 @@ function deleteProduct(sku) {
   logAudit(`Deleted product ${sku}: ${removed.name}`);
   closeModal();
   showToast(`Deleted ${sku}`);
-  renderApp(true);
+  saveERP({ forceReplace: true });
+  renderApp(false);
 }
 
 // ==========================================

@@ -205,7 +205,7 @@
       [`Currency: ${cur}   •   ${safeEmail || '24buy7.org'}   •   Updated: ${new Date().toLocaleString()}   •   All KPIs update automatically`, '', '', '', '', ''],
       [],
       [`TOTAL SALES REVENUE (${cur})`, `GROSS PROFIT (${cur})`, `NET PROFIT (${cur})`, `TOTAL EXPENSES (${cur})`, `TOTAL PURCHASES (${cur})`, `INVENTORY VALUE (${cur})`],
-      [`=SUM(Sales!H2:H5000)`, `=SUM(Sales!P2:P5000)`, `=B5-D5`, `=SUM(Expenses!D2:D5000)`, `=SUM(Purchases!H2:H5000)`, `=SUM('Products & Inventory'!O2:O2000)`],
+      [`=SUM(Sales!H2:H5000)`, `=A5-B9`, `=B5-D5`, `=SUM(Expenses!D2:D5000)`, `=SUM(Purchases!H2:H5000)`, `=SUM('Products & Inventory'!O2:O2000)`],
       [],
       ['MONTHLY FINANCIAL SUMMARY', `Value (${cur})`, '', 'LIVE BUSINESS ALERTS & CONTROLS', 'Count', 'Status'],
       ['Total Sales Revenue', '=A5', '', 'Total Products (SKUs)', `=COUNTA('Products & Inventory'!A2:A2000)`, 'Active'],
@@ -282,7 +282,7 @@
           it.name || (prod ? prod.name : ''), (prod && prod.description) || '',
           qty, unitSell, totalAmt, s.channel || 'Offline', s.method || 'Cash', s.status || 'Paid',
           br ? br.name : (s.branchId || 'Main Store'), s.salesperson || '', s.customerName || 'Walk-in Customer',
-          cogs, totalAmt - cogs, s.id || `INV-${1000 + sIdx}`
+          cogs, `=H${r}-O${r}`, s.id || `INV-${1000 + sIdx}`
         ]);
       });
     });
@@ -1355,6 +1355,19 @@
           method: 'POST',
           body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data })
         });
+        const clearRanges = [
+          { tab: 'Products & Inventory', endCol: 'Q', maxRow: 2000 },
+          { tab: 'Sales', endCol: 'R', maxRow: 5000 },
+          { tab: 'Expenses', endCol: 'J', maxRow: 5000 },
+          { tab: 'Purchases', endCol: 'L', maxRow: 5000 }
+        ].map(cfg => {
+          const nextRow = ((tables[cfg.tab] || []).length || 1) + 1;
+          return `'${cfg.tab}'!A${nextRow}:${cfg.endCol}${cfg.maxRow}`;
+        });
+        await gsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(st.settings.googleSheetId)}/values:batchClear`, token, {
+          method: 'POST',
+          body: JSON.stringify({ ranges: clearRanges })
+        }).catch(() => {});
         st.settings.googleSheetStatus = 'Up to Date';
         st.settings.googleSheetLastSync = new Date().toISOString();
         st.settings.googleSheetPending = 0;
@@ -1457,7 +1470,7 @@
       st.settings.googleSheetError = '';
       if (exactMode || added || updated) {
         if (window.logAudit) window.logAudit(`${exactMode ? 'Exact sync' : 'Pulled'} from Google Sheets: ${added} added, ${updated} updated`);
-        if (window.saveERP) window.saveERP();
+        if (window.saveERP) window.saveERP({ forceReplace: Boolean(exactMode), skipSheetPush: true });
       }
       if (!quiet || exactMode || added || updated) {
         window.showToast(exactMode ? `Exact Sheet Sync Complete (${st.products.length} items, ${st.sales.length} sales)` : `Sheets Sync: ${added} added, ${updated} updated`);
@@ -1589,6 +1602,10 @@ function doPost(e) {
       return a;
     });
     sh.getRange(1, 1, norm.length, maxCols).setValues(norm);
+    var prevLast = sh.getLastRow();
+    if (prevLast > norm.length) {
+      sh.getRange(norm.length + 1, 1, prevLast - norm.length, maxCols).clearContent();
+    }
   });
   return ContentService.createTextOutput(JSON.stringify({
     ok: true,

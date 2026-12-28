@@ -76,6 +76,7 @@ function extractSyncPayload(state, meta = {}) {
   });
   return {
     version: Number(state.version || 0) + 1,
+    syncEpoch: meta.forceReplace ? Number(state.syncEpoch || Date.now()) : Number(state.syncEpoch || 0),
     products: state.products || [],
     sales: state.sales || [],
     expenses: state.expenses || [],
@@ -650,7 +651,7 @@ async function initFirebase() {
             const curData = cur.exists() ? cur.data() : null;
             const curVer = curData ? Number(curData.version || 0) : 0;
             const localVer = Number(state.version || 0);
-            if (curData && curVer > localVer) {
+            if (!meta.forceReplace && curData && curVer > localVer) {
               // Merge newer cloud records so concurrent device edits are never lost
               payload.sales = mergeArraysByKey(payload.sales, curData.sales, 'id');
               payload.expenses = mergeArraysByKey(payload.expenses, curData.expenses, 'id');
@@ -667,6 +668,7 @@ async function initFirebase() {
             tx.set(_dbRef, guardPayloadSize(payload), { merge: true });
           });
           state.version = payload.version;
+          if (payload.syncEpoch) state.syncEpoch = payload.syncEpoch;
           if (mergedCloudData && window.applyRemoteState) {
             window.applyRemoteState(mergedCloudData, _currentAccountKey);
           }

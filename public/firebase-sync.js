@@ -961,14 +961,15 @@ async function initFirebase() {
     window.syncPublicShopAndProducts = async (shopProfile, publishedProducts, unpublishedSkus = []) => {
       if (!_db || !_docFn || !_setDocFn || !shopProfile || !shopProfile.slug) return;
       try {
-        await _setDocFn(_docFn(_db, 'public_shops', shopProfile.slug), shopProfile, { merge: true });
+        const ops = [_setDocFn(_docFn(_db, 'public_shops', shopProfile.slug), shopProfile, { merge: true })];
         for (const pub of (publishedProducts || [])) {
-          await _setDocFn(_docFn(_db, 'public_products', pub.pubId), pub, { merge: true });
+          ops.push(_setDocFn(_docFn(_db, 'public_products', pub.pubId), pub, { merge: true }));
         }
         for (const sku of (unpublishedSkus || [])) {
           const pubId = `${shopProfile.accountKey}_${sku}`;
-          await deleteDoc(_docFn(_db, 'public_products', pubId)).catch(() => {});
+          ops.push(deleteDoc(_docFn(_db, 'public_products', pubId)).catch(() => {}));
         }
+        await Promise.all(ops);
       } catch (e) {}
     };
 
@@ -980,11 +981,13 @@ async function initFirebase() {
     window.subscribeMarketplaceCloud = (onShops, onProducts) => {
       if (!_db || !_onSnapshotFn) return () => {};
       const u1 = _onSnapshotFn(collection(_db, 'public_shops'), (snap) => {
+        if (snap.metadata && snap.metadata.hasPendingWrites) return;
         const list = [];
         snap.forEach(d => list.push(d.data()));
         if (onShops) onShops(list);
       }, () => {});
       const u2 = _onSnapshotFn(collection(_db, 'public_products'), (snap) => {
+        if (snap.metadata && snap.metadata.hasPendingWrites) return;
         const list = [];
         snap.forEach(d => list.push(d.data()));
         if (onProducts) onProducts(list);

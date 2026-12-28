@@ -145,6 +145,18 @@
     };
   };
 
+  let _lastMktPushSig = '';
+  let _shopRenderTimer = null;
+  function scheduleShopRender() {
+    clearTimeout(_shopRenderTimer);
+    _shopRenderTimer = setTimeout(() => {
+      const st = (typeof erp !== 'undefined' ? erp : window.erp);
+      if (window._publicGuestMode || (st && st.activeNav === 'shop')) {
+        window.renderShopView();
+      }
+    }, 300);
+  }
+
   window.syncSellerMarketplace = function(state) {
     if (!state) return;
     const ak = resolveAccountKey(state);
@@ -198,7 +210,14 @@
     window.shopUI.shops = nextShops;
     window.shopUI.products = nextProds;
 
-    if (window.syncPublicShopAndProducts) {
+    // Only push to Firestore when public shop or product data actually changed
+    const sig = JSON.stringify({
+      s: [profile.slug, profile.shopName, profile.bio, profile.logo, profile.contactWhatsApp, profile.whatsappShopEnabled, profile.paypalConnected],
+      p: published.map(x => [x.pubId, x.name, x.sellingPrice, x.discountPrice, x.inStock, x.image, x.category]),
+      u: unpublishedSkus
+    });
+    if (sig !== _lastMktPushSig && window.syncPublicShopAndProducts) {
+      _lastMktPushSig = sig;
       window.syncPublicShopAndProducts(profile, published, unpublishedSkus).catch(() => {});
     }
   };
@@ -221,14 +240,12 @@
         (shops) => {
           window.shopUI.shops = shops;
           saveLocalMkt(shops, window.shopUI.products);
-          const st = (typeof erp !== 'undefined' ? erp : window.erp);
-          if (window._publicGuestMode || (st && st.activeNav === 'shop')) renderShopView();
+          scheduleShopRender();
         },
         (products) => {
           window.shopUI.products = products;
           saveLocalMkt(window.shopUI.shops, products);
-          const st = (typeof erp !== 'undefined' ? erp : window.erp);
-          if (window._publicGuestMode || (st && st.activeNav === 'shop')) renderShopView();
+          scheduleShopRender();
         }
       );
     }
@@ -296,7 +313,7 @@
     window.shopUI.view = 'profile';
     window.shopUI.activeSlug = slug;
     window.shopUI.shopCatFilter = 'ALL';
-    location.hash = `#/shop/${slug}`;
+    try { history.replaceState(null, '', `#/shop/${slug}`); } catch (e) {}
     renderShopView();
   };
 
@@ -584,11 +601,16 @@
     window.initMarketplaceRealtime();
     const container = document.getElementById('erpContent');
     if (!container) return;
+    const nextHtml = `<div class="shop-shell">${window.renderShopModule()}</div>`;
+    if (container._lastShopHtml === nextHtml && container.firstElementChild && container.firstElementChild.classList.contains('shop-shell')) {
+      return;
+    }
     const activeEl = document.activeElement;
     const activeId = (activeEl && container.contains(activeEl) && activeEl.id) ? activeEl.id : null;
     const selStart = (activeId && typeof activeEl.selectionStart === 'number') ? activeEl.selectionStart : null;
     const selEnd = (activeId && typeof activeEl.selectionEnd === 'number') ? activeEl.selectionEnd : null;
-    container.innerHTML = window.renderShopModule();
+    container._lastShopHtml = nextHtml;
+    container.innerHTML = nextHtml;
     if (activeId) {
       const nextEl = document.getElementById(activeId);
       if (nextEl && typeof nextEl.focus === 'function') {
@@ -611,14 +633,14 @@
     const isGuest = Boolean(window._publicGuestMode);
 
     const topNavBar = `
-      <div class="card" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button class="chip ${ui.view==='discover'?'active':''}" onclick="shopUI.view='discover'; location.hash='#/shop'; renderShopView()">Discover</button>
-          <button class="chip ${ui.view==='following'?'active':''}" onclick="shopUI.view='following'; renderShopView()">Following (${following.length})</button>
-          <button class="chip ${ui.view==='orders'?'active':''}" onclick="shopUI.view='orders'; renderShopView()">My Orders</button>
-          ${!isGuest ? `<button class="chip" onclick="openMyPublicShop()">My Shop</button>` : `<button class="chip" onclick="exitPublicGuestToAuth()">Sign In</button>`}
+      <div class="card shop-topbar">
+        <div class="shop-topbar-pills">
+          <button class="chip ${ui.view==='discover'?'active':''}" onclick="shopUI.view='discover'; if(location.hash!=='#/shop') history.replaceState(null,'','#/shop'); renderShopView()">Discover</button>
+          <button class="chip ${ui.view==='following'?'active':''}" onclick="shopUI.view='following'; renderShopView()">Following${following.length ? ` (${following.length})` : ''}</button>
+          <button class="chip ${ui.view==='orders'?'active':''}" onclick="shopUI.view='orders'; renderShopView()">Orders</button>
+          ${!isGuest ? `<button class="chip ${ui.view==='profile'?'active':''}" onclick="openMyPublicShop()">My Shop</button>` : `<button class="chip" onclick="exitPublicGuestToAuth()">Sign In</button>`}
         </div>
-        <button class="btn-outline" style="min-height:32px;padding:4px 10px;font-size:12px;display:inline-flex;align-items:center;gap:5px;" onclick="shopUI.view='cart'; renderShopView()">${safeIco('cart', 14)}<span>Cart (${cartCount})</span></button>
+        <button class="btn-outline shop-cart-btn" onclick="shopUI.view='cart'; renderShopView()">${safeIco('cart', 14)}<span>${cartCount}</span></button>
       </div>
     `;
 
@@ -1155,8 +1177,15 @@
     if (m) {
       const st = (typeof erp !== 'undefined' ? erp : window.erp);
       if (st && st.currentUserId) {
-        window.openShopProfile(m[1]);
-        window.navigate('shop');
+        window.shopUI.view = 'profile';
+        window.shopUI.activeSlug = m[1];
+        window.shopUI.shopCatFilter = 'ALL';
+        if (st.activeNav !== 'shop') {
+          st.activeNav = 'shop';
+          if (window.renderApp) window.renderApp(false);
+        } else {
+          window.renderShopView();
+        }
       } else {
         window.openPublicShopGuest(m[1]);
       }
